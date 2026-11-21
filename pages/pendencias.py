@@ -44,16 +44,27 @@ id_lote = st.selectbox("Lote", list(rotulos), format_func=rotulos.__getitem__)
 lote = next(x for x in lotes if x["id_lote"] == id_lote)
 
 
-def _executar(acao, mensagem: str, contexto: str) -> None:
+def _executar(acao, mensagem, contexto: str) -> None:
+    """`mensagem` é texto ou função do resultado da ação."""
     try:
-        acao()
+        resultado = acao()
     except ErroNegocio as e:
         st.error(str(e))
     except Exception as e:
         tratar_erro(e, contexto)
     else:
-        st.session_state["aviso_pendencias"] = mensagem
+        st.session_state["aviso_pendencias"] = mensagem(resultado) if callable(mensagem) else mensagem
         st.rerun()
+
+
+def _msg_vinculo(resultados: list[tuple[int, int | None]]) -> str:
+    vinculadas = sum(q for q, _ in resultados)
+    texto = f"{vinculadas} amostra(s) vinculada(s)."
+    if any(c is None for _, c in resultados):
+        return texto + " Não foi possível conferir as coordenadas da coleta; avise o suporte."
+    if coordenadas := sum(c or 0 for _, c in resultados):
+        return texto + f" {coordenadas} coleta(s) com coordenada divergente do ponto (pendência para o coordenador)."
+    return texto
 
 
 try:
@@ -98,7 +109,7 @@ if sugestoes:
                 por_ponto[sugestoes[a["id_amostra"]]].append(a)
         _executar(
             lambda: [repo.vincular(sb, lista, ponto, "sugestao_confirmada") for ponto, lista in por_ponto.items()],
-            f"{len(sugestoes)} sugestões confirmadas.",
+            _msg_vinculo,
             "pendencias.sugestoes",
         )
 
@@ -132,8 +143,8 @@ else:
         icon=":material/link:",
     ):
         _executar(
-            lambda: repo.vincular(sb, escolhidas, ponto, "manual"),
-            f"{len(escolhidas)} amostra(s) vinculada(s) a {nome_ponto[ponto]}.",
+            lambda: [repo.vincular(sb, escolhidas, ponto, "manual")],
+            _msg_vinculo,
             "pendencias.vincular",
         )
     st.caption("Selecione as linhas na tabela (clique na caixa à esquerda). O ponto só muda antes da liberação.")

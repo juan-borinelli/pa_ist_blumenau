@@ -259,6 +259,10 @@ insert into lote_json values ('novo', $j${
 insert into lote_json select 'quebrado', jsonb_set(j, '{resultados,0,status}', '"invalido"') from lote_json where nome = 'novo';
 insert into lote_json select 'reimporta', jsonb_set(jsonb_set(j, '{resultados,0,valor_numerico}', '"7.5"'),
   '{hash_sha256}', to_jsonb(repeat('f', 64))) from lote_json where nome = 'novo';
+insert into lote_json select 'coordenada', jsonb_set(jsonb_set(jsonb_set(j, '{amostras,0,codigo_interno}', '"70009"'),
+  '{amostras,0,coordenada_coleta}', '"-26.900000,-49.070000"'), '{hash_sha256}', to_jsonb(repeat('9', 64)))
+  #- '{resultados}' || '{"resultados": [], "pendencias": [], "ensaios_novos": []}'
+  from lote_json where nome = 'novo';
 insert into lote_json select 'aprovada', jsonb_set(j, '{amostras,0,codigo_interno}', '"900001/2026"')
   from lote_json where nome = 'novo';
 
@@ -291,6 +295,10 @@ select pg_temp.verifica('reimportação atualiza resultado e lote da amostra',
      where hash_sha256 = repeat('f', 64))
    from public.resultado_ensaio r join public.amostra a using (id_amostra) join public.ensaio e using (id_ensaio)
    where a.codigo_interno = '70001' and e.codigo_ensaio = 'DEMO-PH'));
+select pg_temp.verifica('gravar_lote com coordenada da coleta',
+  public.gravar_lote((select j from lote_json where nome = 'coordenada')) > 0);
+select pg_temp.verifica('coordenada fica na amostra (temporária, até o vínculo)',
+  (select coordenada_coleta from public.amostra where codigo_interno = '70009') = '-26.900000,-49.070000');
 select pg_temp.deve_falhar('amostra aprovada não é regravada',
   $q$select public.gravar_lote((select j from lote_json where nome = 'aprovada'))$q$);
 select public.registrar_alias_ponto(array['ponto x', 'ponto x', ''],
@@ -336,6 +344,30 @@ select pg_temp.verifica('cadastro do ensaio atualizado',
 select pg_temp.deve_falhar('não avalia conformidade de ensaio não analítico',
   $q$select public.revisar_ensaio((select id_ensaio from public.ensaio where codigo_ensaio = '8437'),
      '{"categoria": "metadado_campo", "avalia_conformidade": true, "situacao_cadastro": "ativo"}')$q$);
+reset role;
+
+-- ---------------- definir_legislacoes_ponto (UC09, migration 0011) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('técnico não troca legislações do ponto',
+  $q$select public.definir_legislacoes_ponto((select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01'), '[]')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('coordenador define legislação padrão do ponto',
+  public.definir_legislacoes_ponto((select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01'),
+    jsonb_build_array(jsonb_build_object('id_legislacao',
+      (select id_legislacao from public.legislacao where nome_legislacao = 'CONAMA 430/2011 (recorte da aula)')))) = 1);
+select pg_temp.deve_falhar('mesma legislação duas vezes no ponto é recusada e nada muda',
+  $q$select public.definir_legislacoes_ponto((select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01'),
+     jsonb_build_array(jsonb_build_object('id_legislacao', 1), jsonb_build_object('id_legislacao', 1)))$q$);
+select pg_temp.verifica('legislação anterior preservada depois da recusa',
+  (select count(*) from public.ponto_legislacao_padrao p join public.ponto_coleta c using (id_ponto_coleta)
+   where c.codigo_ponto = 'PTO-01') = 1);
+select pg_temp.deve_falhar('no máximo 3 legislações por ponto',
+  $q$select public.definir_legislacoes_ponto(1, '[{"id_legislacao":1},{"id_legislacao":2},{"id_legislacao":3},{"id_legislacao":4}]')$q$);
+select pg_temp.verifica('lista vazia limpa as legislações do ponto',
+  public.definir_legislacoes_ponto((select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01'), '[]') = 0);
 reset role;
 
 -- ---------------- estrutura ----------------

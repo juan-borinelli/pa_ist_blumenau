@@ -15,10 +15,14 @@ from pipeline.modelos import Pendencia
 from pipeline.valores import interpretar
 
 IGNORADAS = {"administrativo", "controle_qualidade"}
+MASCARA_COORDENADA = "(coordenada)"
 
 
 def classificar(df: pd.DataFrame, categorias: Mapping[str, str]) -> tuple[pd.DataFrame, list[Pendencia]]:
-    """Acrescenta categoria, status, operador, valor_numerico, valor_texto, latitude e longitude.
+    """Acrescenta categoria, status, operador, valor_numerico, valor_texto, coordenada, latitude e longitude.
+
+    Coordenada lançada como resultado (problema 3): o resultado vira MASCARA_COORDENADA e o texto vai para a
+    coluna `coordenada`, que segue para amostra.coordenada_coleta até o vínculo (LGPD, decisão de 21/11/2026).
 
     `categorias`: código do ensaio -> categoria (ensaio.categoria). Código ausente = ensaio desconhecido.
     """
@@ -39,6 +43,7 @@ def classificar(df: pd.DataFrame, categorias: Mapping[str, str]) -> tuple[pd.Dat
             "operador": None,
             "valor_numerico": None,
             "valor_texto": None,
+            "coordenada": None,
             "latitude": None,
             "longitude": None,
         }
@@ -48,6 +53,8 @@ def classificar(df: pd.DataFrame, categorias: Mapping[str, str]) -> tuple[pd.Dat
             novo["status"] = "nao_analitico"
             if coord := extrair_coordenada(original):
                 novo["latitude"], novo["longitude"] = coord.latitude, coord.longitude
+                novo["coordenada"] = str(original).strip()
+                novo["resultado_original"] = MASCARA_COORDENADA
         else:
             i = interpretar(original)
             # na expedição, célula vazia é ensaio pedido sem resultado (no layout largo ela já foi descartada)
@@ -81,5 +88,5 @@ def classificar(df: pd.DataFrame, categorias: Mapping[str, str]) -> tuple[pd.Dat
             Pendencia("ensaio_desconhecido", f"Ensaio {codigo_ensaio}{nome} não está cadastrado", None, codigo_ensaio)
         )
     colunas = [*df.columns, "ensaio_conhecido", "categoria", "status", "operador", "valor_numerico", "valor_texto"]
-    colunas += ["latitude", "longitude"]
+    colunas += ["coordenada", "latitude", "longitude"]
     return pd.DataFrame(linhas, columns=colunas, dtype=object), pendencias

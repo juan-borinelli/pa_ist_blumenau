@@ -34,6 +34,11 @@
 | 21/11/2026 | Na reimportação, resultados de ensaios que não vieram no arquivo novo continuam os antigos (não há delete de resultado) | MVP; rever se o IST reimportar com ensaios removidos |
 | 21/11/2026 | Catálogo inicial de ensaios gerado pelos cabeçalhos das exportações (`supabase/seed_ensaios.sql`, 318 ensaios `pendente_revisao` sem avaliar conformidade) | Sem ele, o primeiro lote real teria ~320 pendências `ensaio_desconhecido` |
 | 21/11/2026 | Cada vínculo confirmado alimenta `ponto_alias` pela função `registrar_alias_ponto` (texto normalizado pela pipeline) | A spec pede `usos + 1` e o `vincular_amostras` não fazia |
+| 21/11/2026 | Pendência guarda o ensaio (`pendencia_importacao.id_ensaio`); revisar o ensaio no UC10 (`revisar_ensaio`) fecha as pendências `ensaio_desconhecido` dele | Antes o ensaio só estava no texto da mensagem |
+| 21/11/2026 | Coordenada divergente (problema 3) é conferida no vínculo, não na importação | Na importação a amostra ainda não tem ponto |
+| 21/11/2026 | Coordenada lançada como resultado não fica no resultado: grava-se `(coordenada)`; o valor fica em `amostra.coordenada_coleta` só até o vínculo e, se divergir, na pendência (limpa em 30 dias). Exceção à regra "valor original sempre guardado" | LGPD: minimização (spec do problema 3) |
+| 21/11/2026 | Legislações padrão do ponto trocadas de uma vez por `definir_legislacoes_ponto` (até 3) | Atomicidade |
+| 21/11/2026 | UC13 no MVP: o Gerente convida pelo painel do Supabase; o app só define cargo e ativa/desativa. Convite pelo app (Edge Function com a chave secret) fica como evolução | A chave secret não pode entrar no app |
 
 ## Perguntas em aberto para o IST
 

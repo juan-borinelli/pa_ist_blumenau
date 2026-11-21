@@ -82,6 +82,11 @@ def preparar_importacao(
     avisos_unidade = _resolver_unidades(resultados, catalogo.unidades)
 
     amostras = resultados.drop_duplicates("codigo_amostra")[_COLUNAS_AMOSTRA].reset_index(drop=True)
+    coordenadas = resultados.dropna(subset=["coordenada"]).drop_duplicates("codigo_amostra")
+    por_amostra = dict(zip(coordenadas["codigo_amostra"], coordenadas["coordenada"], strict=True))
+    amostras["coordenada_coleta"] = pd.Series(
+        [por_amostra.get(c) for c in amostras["codigo_amostra"]], index=amostras.index, dtype=object
+    )
     sugeridos = [sugerir_ponto(d, catalogo.aliases_ponto) for d in amostras["descricao_ponto"]]
     amostras["id_ponto_sugerido"] = pd.Series(sugeridos, index=amostras.index, dtype=object)
     sem_ponto = [
@@ -148,6 +153,7 @@ def montar_payload(previa: Previa) -> dict[str, object]:
                 "descricao_ponto": _json(a.descricao_ponto),
                 "data_coleta": _json(a.data_coleta),
                 "data_conclusao": _json(a.data_conclusao_amostra),
+                "coordenada_coleta": _json(a.coordenada_coleta),
             }
             for a in previa.amostras.itertuples()
         ],

@@ -48,6 +48,7 @@ def test_foto_e_coordenada_nao_passam_pelo_interpretador():
     foto = df[df["codigo_ensaio"] == "8437"]
     assert set(foto["status"]) == {"nao_analitico"}
     coord = df[df["codigo_ensaio"] == "8438"].iloc[0]
+    assert (coord["resultado_original"], coord["coordenada"]) == ("(coordenada)", "-26.900000,-49.070000")  # LGPD
     assert (coord["status"], coord["latitude"], coord["longitude"]) == (
         "nao_analitico",
         D("-26.900000"),

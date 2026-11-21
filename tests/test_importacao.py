@@ -141,3 +141,14 @@ def test_catalogo_pode_ser_funcao_dos_codigos_do_arquivo():
 
     preparar_importacao(expedicao_xlsx(), "e.xlsx", carregar)
     assert pedidos == [["70001", "70002"]]
+
+
+def test_coordenada_vai_para_a_amostra_e_nao_para_o_resultado():
+    from pipeline.importacao import montar_payload
+
+    corpo = montar_payload(preparar_importacao(expedicao_xlsx(), "e.xlsx", CATALOGO))
+    amostras = {a["codigo_interno"]: a["coordenada_coleta"] for a in corpo["amostras"]}
+    assert amostras == {"70001": "-26.900000,-49.070000", "70002": None}
+    assert "-26.900000,-49.070000" not in str(corpo["resultados"]) + str(corpo["pendencias"])
+    coord = next(r for r in corpo["resultados"] if r["codigo_ensaio"] == "8438")
+    assert (coord["resultado_original"], coord["status"]) == ("(coordenada)", "nao_analitico")

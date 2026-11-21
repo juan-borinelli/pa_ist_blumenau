@@ -6,7 +6,7 @@
 
 insert into public.cliente (razao_social, nome_reduzido, cnpj, email) values
   ('Indústria Têxtil Exemplo Ltda', 'Têxtil Exemplo', '11222333000181', 'contato@exemplo.invalid'),
-  ('Saneamento Fictício S.A.',      'Saneamento Fic', '44555666000199', 'lab@ficticio.invalid');
+  ('Saneamento Fictício S.A.',      'Saneamento Fic', '44555666000181', 'lab@ficticio.invalid');
 
 insert into public.ponto_coleta (id_cliente, codigo_ponto, nome_ponto, cidade, uf, latitude, longitude)
 select c.id_cliente, p.codigo, p.nome, 'Blumenau', 'SC', p.lat, p.lon

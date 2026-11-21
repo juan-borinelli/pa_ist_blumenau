@@ -188,7 +188,7 @@ Para a verificação, a legislação da coluna VMP precisa ser conhecida. A expo
 
 **Solução:**
 
-1. A3 classifica o 8438 como `metadado_campo`: não é avaliado, não aparece no relatório e o resultado é gravado com status `nao_analitico`.
+1. A3 classifica o 8438 como `metadado_campo`: não é avaliado, não aparece no relatório e o resultado é gravado como `(coordenada)` com status `nao_analitico`. A coordenada vai para `amostra.coordenada_coleta` até o vínculo (UC03), que faz a comparação abaixo e apaga o valor.
 2. A pipeline extrai latitude e longitude com a regex `^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$` e valida o intervalo (−90 a 90, −180 a 180). Como verificação de sanidade, avisa se cair fora de Santa Catarina (latitude −29,4 a −25,9; longitude −53,9 a −48,3).
 3. Compara com o ponto de coleta da amostra:
 

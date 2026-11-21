@@ -90,3 +90,9 @@ def test_pagina_catalogo_barra_o_tecnico():
     at = _pagina("pages/catalogo.py", _auth({"amostra.ver", "lote.importar"}))
     assert not at.title
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_clientes_barra_o_tecnico():
+    at = _pagina("pages/clientes.py", _auth({"amostra.ver", "lote.importar"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."
