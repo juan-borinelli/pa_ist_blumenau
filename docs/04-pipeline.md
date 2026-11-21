@@ -220,7 +220,7 @@ Para a verificação, a legislação da coluna VMP precisa ser conhecida. A expo
 1. Mesma legislação e mesmo ensaio, `ativo`.
 2. Vigente na **data da coleta** da amostra (não na data de hoje).
 3. Mesma classe; critério sem classe vale quando a legislação é "Sem classe".
-4. Mais específico vence: matriz e origem iguais > só matriz igual > matriz nula.
+4. Mais específico vence: matriz e origem iguais > só matriz igual > só origem igual > geral.
 5. Nenhum critério: status `sem_criterio` (informativo).
 
 **Comparação** (funções `dentro_do_maximo` e `dentro_do_minimo`, já testadas no documento de arquitetura):
@@ -234,10 +234,12 @@ Para a verificação, a legislação da coluna VMP precisa ser conhecida. A expo
 | `> x` | máximo > x | inconclusivo |
 | Ausente | numérico | tratado como 0 (resposta do IST) |
 | texto | qualitativo ("Ausente") | atende se igual, sem diferenciar maiúsculas |
+| número (`<1`, `= 0`) | qualitativo | nao_avaliavel (não adivinhar; pergunta 13 ao IST) |
+| texto (`Presente`, `Sim`) | numérico | nao_avaliavel |
 | qualquer | `composto` | nao_avaliavel (MVP) |
 | unidade diferente sem conversão | qualquer | nao_avaliavel + pendência |
 
-Cada avaliação grava `limite_aplicado` (o critério em JSON) e `versao_pipeline`.
+Cada avaliação grava `limite_aplicado` (o critério em JSON, via `conformidade.limite_aplicado()`, com números como texto) e `versao_pipeline`.
 
 ## Parecer sugerido (A6)
 
@@ -307,4 +309,4 @@ tests/
   test_layouts.py
 ```
 
-Os módulos marcados como `[pronto]` já existem com 69 testes passando (`pytest`).
+Os módulos marcados como `[pronto]` já existem com 179 testes passando (`pytest`), incluindo `test_numeros.py` e `test_unidades.py`.

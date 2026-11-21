@@ -35,6 +35,17 @@ D = Decimal
         ("-26.994307,-48.771248", "nao_reconhecido", None, None, None),  # 8438: tratado pelas coordenadas
         ("4.61", "nao_reconhecido", None, None, None),  # texto com ponto decimal é ambíguo
         ("abc", "nao_reconhecido", None, None, None),
+        ("Não", "valido", "=", None, "Não"),
+        ("nao", "valido", "=", None, "Não"),
+        ("AUSENTE", "valido", "=", None, "Ausente"),  # sem diferenciar maiúsculas, grava capitalizado
+        ("< 0,50", "valido", "<", D("0.50"), None),
+        ("", "vazio", None, None, None),
+        ("   ", "vazio", None, None, None),
+        ("__", "sem_resultado", None, None, None),
+        (True, "nao_reconhecido", None, None, None),  # bool é int em Python, mas não é resultado
+        (float("inf"), "nao_reconhecido", None, None, None),
+        ("<<5", "nao_reconhecido", None, None, None),
+        ("<=5", "nao_reconhecido", None, None, None),  # nunca adivinhar
     ],
 )
 def test_formatos(bruto, status, op, valor, texto):

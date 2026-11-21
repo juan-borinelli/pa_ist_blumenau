@@ -10,9 +10,10 @@ import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 
-from pipeline.numeros import NUMERO_BR, texto_br_para_decimal
+from pipeline.numeros import NUMERO_BR, decimal_para_texto_br, texto_br_para_decimal
 
-_UNIDADE = r"\s*(?P<unidade>[^\d\s][^\s]*)?"
+# a unidade não começa com dígito, ponto nem vírgula: 'até 4.61' não vira máximo 4 com unidade '.61'
+_UNIDADE = r"\s*(?P<unidade>[^\d\s.,][^\s]*)?"
 
 
 def _num(nome: str) -> str:
@@ -46,12 +47,14 @@ class VmpInterpretado:
     def descricao(self) -> str:
         if self.situacao != "limite":
             return self.situacao.replace("_", " ")
+        vmin = decimal_para_texto_br(self.valor_min) if self.valor_min is not None else None
+        vmax = decimal_para_texto_br(self.valor_max) if self.valor_max is not None else None
         if self.tipo_limite == "faixa":
-            return f"faixa {self.valor_min} ≤ v ≤ {self.valor_max}"
+            return f"faixa {vmin} ≤ v ≤ {vmax}"
         if self.tipo_limite == "maximo":
-            return f"máximo v {'<' if self.max_estrito else '≤'} {self.valor_max}"
+            return f"máximo v {'<' if self.max_estrito else '≤'} {vmax}"
         if self.tipo_limite == "minimo":
-            return f"mínimo v {'>' if self.min_estrito else '≥'} {self.valor_min}"
+            return f"mínimo v {'>' if self.min_estrito else '≥'} {vmin}"
         if self.tipo_limite == "qualitativo":
             return f"qualitativo = {self.valor_qualitativo}"
         return "composto (avaliação manual no MVP)"
@@ -108,5 +111,5 @@ def _unidade_original(original: str, unidade_normalizada: str | None) -> str | N
     if not unidade_normalizada:
         return None
     pedaco = original.strip().split()[-1]
-    m = re.search(r"[^\d.,]+$", pedaco)
-    return m.group(0) if m else unidade_normalizada
+    # tira só o número colado à esquerda ('0,10µg/L'); dígitos da unidade ficam ('NMP/100mL')
+    return re.sub(r"^-?[\d.,]+", "", pedaco) or unidade_normalizada

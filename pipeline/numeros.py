@@ -24,3 +24,8 @@ def texto_br_para_decimal(texto: str) -> Decimal:
 def celula_numerica_para_decimal(valor: int | float) -> Decimal:
     """Célula numérica do Excel (ponto decimal). str() evita o erro binário do float."""
     return Decimal(str(valor))
+
+
+def decimal_para_texto_br(valor: Decimal) -> str:
+    """Decimal('1380.00') -> '1.380,00'. Mantém as casas decimais do valor."""
+    return format(valor, ",f").replace(",", "_").replace(".", ",").replace("_", ".")

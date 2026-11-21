@@ -23,6 +23,8 @@
 | 21/11/2026 | Alerta de desvio: média + k × desvio padrão, k = 1,2 provisório | "20% do desvio" (k = 0,2) alertaria ~42% dos resultados |
 | 21/11/2026 | Segregação conferente ≠ aprovador: configurável, desligada | O Gerente herda a conferência |
 | 21/11/2026 | Vínculo amostra → cliente/ponto feito manualmente num painel (UC03), em lote, com sugestões aprendidas (`ponto_alias`) e conferência do coordenador na liberação | A exportação do UltraLIMS não traz cliente nem ponto |
+| 21/11/2026 | Resultado numérico (ex.: `<1`) contra limite qualitativo (`Ausente`) é `nao_avaliavel`, com motivo; o coordenador decide na conferência | Regra "nunca adivinhar": tratar `<1` como ausente seria interpretar o LQ (ver pergunta 13) |
+| 21/11/2026 | Especificidade do critério: matriz e origem > só matriz > só origem > geral | A spec não previa critério só com origem; matriz é o recorte mais forte |
 
 ## Perguntas em aberto para o IST
 
@@ -40,6 +42,7 @@
 | 10 | Quais correlações entre ensaios vocês conferem? | Lista em `regra_correlacao` |
 | 11 | Prazo de guarda de registros de ensaio e laudo | Política de retenção |
 | 12 | Amostras com ano do código diferente do ano da coleta são normais? | Não |
+| 13 | Resultado `<1` (abaixo do LQ) atende um VMP `Ausente` (ex.: E. coli)? | Não: até a resposta, vira `nao_avaliavel` |
 
 ## Plano de construção
 

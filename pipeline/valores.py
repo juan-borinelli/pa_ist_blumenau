@@ -32,6 +32,8 @@ def interpretar(valor: object) -> Interpretacao:
         return Interpretacao(status="vazio")
     if isinstance(valor, bool):  # bool é subclasse de int; não é resultado válido
         return Interpretacao(status="nao_reconhecido", original=str(valor))
+    if isinstance(valor, float) and math.isinf(valor):
+        return Interpretacao(status="nao_reconhecido", original=str(valor))
     if isinstance(valor, (int, float)):
         return Interpretacao(
             status="valido", operador="=", valor=celula_numerica_para_decimal(valor), original=str(valor)

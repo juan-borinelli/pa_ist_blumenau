@@ -61,7 +61,7 @@ def escolher_criterio(
     id_origem: int | None,
     data_coleta: date,
 ) -> Criterio | None:
-    """Critério vigente na data da coleta; o mais específico (origem > matriz > geral) vence."""
+    """Critério vigente na data da coleta; o mais específico (matriz e origem > matriz > geral) vence."""
     candidatos = [
         c
         for c in criterios
@@ -76,7 +76,23 @@ def escolher_criterio(
     ]
     if not candidatos:
         return None
-    return max(candidatos, key=lambda c: (c.id_origem is not None, c.id_matriz is not None))
+    return max(candidatos, key=lambda c: (c.id_matriz is not None, c.id_origem is not None))
+
+
+def limite_aplicado(crit: Criterio) -> dict[str, object]:
+    """Cópia do critério para avaliacao_conformidade.limite_aplicado (jsonb). Decimal vira texto, nunca float."""
+    return {
+        "id_criterio": crit.id_criterio,
+        "tipo_limite": crit.tipo_limite,
+        "valor_min": None if crit.valor_min is None else str(crit.valor_min),
+        "min_estrito": crit.min_estrito,
+        "valor_max": None if crit.valor_max is None else str(crit.valor_max),
+        "max_estrito": crit.max_estrito,
+        "valor_qualitativo": crit.valor_qualitativo,
+        "id_unidade": crit.id_unidade,
+        "vigencia_inicio": crit.vigencia_inicio.isoformat(),
+        "vigencia_fim": None if crit.vigencia_fim is None else crit.vigencia_fim.isoformat(),
+    }
 
 
 def dentro_do_maximo(op: str, x: Decimal, lim: Decimal, estrito: bool) -> bool | None:
@@ -108,6 +124,8 @@ def avaliar(res: Resultado, crit: Criterio | None, unidades: CatalogoUnidades) -
         return Avaliacao("nao_avaliavel", "Limite composto: avaliação manual", crit.id_criterio)
 
     if crit.tipo_limite == "qualitativo":
+        if res.texto is None:  # '<1' contra 'Ausente': não adivinhar
+            return Avaliacao("nao_avaliavel", "Resultado numérico com limite qualitativo", crit.id_criterio)
         ok = (res.texto or "").strip().lower() == (crit.valor_qualitativo or "").strip().lower()
         return Avaliacao("atende" if ok else "nao_atende", "", crit.id_criterio)
 
