@@ -5,7 +5,29 @@ build/
 dist/
 wheels/
 *.egg-info
+.env
+
 
 # Virtual environments
 .venv
 .secrets/
+# --- adicionado em 21/11/2026 (base do projeto) ---
+# segredos do Streamlit
+.streamlit/secrets.toml
+.env.*
+*.pem
+# dados reais do IST nunca entram no repositório
+input/
+dados/
+*.xlsx
+*.xlsm
+*.xls
+*.csv
+*.dump
+!tests/fixtures/**
+# ferramentas
+.pytest_cache/
+.ruff_cache/
+supabase/.temp/
+supabase/.branches/
+.DS_Store

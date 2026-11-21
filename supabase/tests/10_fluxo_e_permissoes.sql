@@ -1,0 +1,250 @@
+-- =====================================================================
+-- Teste de fluxo e permissões. Rodar num banco local com
+-- 00_stub_supabase.sql + migrations + seed + seed_demo.
+-- Cada bloco "deve falhar" captura o erro e registra PASSOU/FALHOU.
+-- =====================================================================
+\set ON_ERROR_STOP 1
+set client_min_messages = warning;
+
+create temp table resultado_teste (n serial, teste text, ok boolean, detalhe text);
+grant all on resultado_teste to authenticated, anon;
+grant usage on sequence resultado_teste_n_seq to authenticated, anon;
+
+-- usuários
+insert into auth.users values
+  ('00000000-0000-0000-0000-000000000001', 'tecnico@ist.invalid'),
+  ('00000000-0000-0000-0000-000000000002', 'coord@ist.invalid'),
+  ('00000000-0000-0000-0000-000000000003', 'gerente@ist.invalid'),
+  ('00000000-0000-0000-0000-000000000004', 'inativo@ist.invalid');
+insert into public.usuario (id_usuario, nome, id_cargo, ativo) values
+  ('00000000-0000-0000-0000-000000000001', 'Técnico Teste', 1, true),
+  ('00000000-0000-0000-0000-000000000002', 'Coordenador Teste', 2, true),
+  ('00000000-0000-0000-0000-000000000003', 'Gerente Teste', 3, true),
+  ('00000000-0000-0000-0000-000000000004', 'Ex-funcionário', 3, false);
+
+create or replace function pg_temp.como(p_uid text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', p_uid, false);
+end $$;
+
+-- macro: executa SQL que DEVE falhar
+create or replace function pg_temp.deve_falhar(p_teste text, p_sql text) returns void language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+    insert into resultado_teste (teste, ok, detalhe) values (p_teste, false, 'executou sem erro');
+  exception when others then
+    insert into resultado_teste (teste, ok, detalhe) values (p_teste, true, sqlerrm);
+  end;
+end $$;
+create or replace function pg_temp.verifica(p_teste text, p_cond boolean, p_det text default null) returns void language plpgsql as $$
+begin
+  insert into resultado_teste (teste, ok, detalhe) values (p_teste, coalesce(p_cond, false), p_det);
+end $$;
+grant execute on all functions in schema pg_temp to authenticated, anon;
+
+-- ---------------- anon ----------------
+set role anon;
+select pg_temp.deve_falhar('anon não lê clientes', 'select * from public.cliente');
+select pg_temp.deve_falhar('anon não executa liberar_lote', 'select public.liberar_lote(1)');
+select pg_temp.verifica('anon consulta bloqueio de login', public.login_bloqueado('x@y.z') = false);
+reset role;
+
+-- ---------------- força bruta ----------------
+set role anon;
+select public.registrar_falha_login('Alvo@IST.invalid') from generate_series(1, 5);
+select pg_temp.verifica('bloqueia após 5 falhas (e-mail sem diferenciar maiúsculas)', public.login_bloqueado('alvo@ist.invalid'));
+reset role;
+
+-- ---------------- inativo ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000004');
+set role authenticated;
+select pg_temp.verifica('usuário inativo não lê nada', (select count(*) from public.cliente) = 0);
+reset role;
+
+-- ---------------- técnico importa ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.verifica('técnico tem 2 permissões', (select count(*) from public.minhas_permissoes()) = 2);
+select pg_temp.verifica('técnico lê clientes', (select count(*) from public.cliente) = 2);
+select pg_temp.deve_falhar('técnico não cadastra legislação',
+  $q$insert into public.legislacao (nome_legislacao) values ('Lei pirata')$q$);
+select pg_temp.deve_falhar('técnico não lê auditoria (erro ou zero linhas)',
+  $q$do $d$ begin if (select count(*) from public.auditoria) = 0 then raise exception 'zero linhas'; end if; end $d$$q$);
+select pg_temp.deve_falhar('técnico não cria lote em nome de outro',
+  $q$insert into public.lote_importacao (id_usuario, nome_arquivo, hash_sha256, layout, versao_pipeline)
+     values ('00000000-0000-0000-0000-000000000002', 'x.xlsx', repeat('a', 64), 'expedicao', '0.1.0')$q$);
+
+insert into public.lote_importacao (nome_arquivo, hash_sha256, layout, versao_pipeline)
+values ('demo.xlsx', repeat('b', 64), 'amostra_resultado', '0.1.0');
+
+insert into public.amostra (codigo_interno, codigo_externo, id_ponto_coleta, data_hora_coleta, id_lote)
+values ('900001/2026', '1.BNU.2026', (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'),
+        '2026-11-10 10:00-03', (select max(id_lote) from public.lote_importacao));
+
+insert into public.resultado_ensaio (id_amostra, id_ensaio, id_lote, resultado_original, operador_resultado, valor_numerico, id_unidade, status_resultado)
+select a.id_amostra, e.id_ensaio, a.id_lote, v.orig, v.op, v.val, e.id_unidade, 'valido'
+from public.amostra a, (values
+  ('DEMO-PH', '7.2', '=', 7.2), ('DEMO-TMP', '40', '=', 40), ('DEMO-OLM', '<0,50', '<', 0.50),
+  ('DEMO-SSD', '1', '=', 1), ('DEMO-ZN', '6,1', '=', 6.1), ('DEMO-THM', '<8,00', '<', 8.00)
+) as v(cod, orig, op, val)
+join public.ensaio e on e.codigo_ensaio = v.cod
+where a.codigo_interno = '900001/2026';
+
+select pg_temp.deve_falhar('técnico não libera lote',
+  $q$update public.lote_importacao set status_lote = 'liberado'$q$);
+select pg_temp.deve_falhar('técnico não executa liberar_lote',
+  $q$select public.liberar_lote((select max(id_lote) from public.lote_importacao))$q$);
+insert into public.pendencia_importacao (id_lote, tipo, bloqueante, nivel_resolucao, mensagem)
+values ((select max(id_lote) from public.lote_importacao), 'unidade_divergente', true, 3, 'Trihalometanos: µg/L x mg/L');
+select pg_temp.deve_falhar('técnico não resolve pendência de nível 3',
+  $q$select public.resolver_pendencia((select max(id_pendencia) from public.pendencia_importacao), 'ok')$q$);
+reset role;
+
+-- ---------------- coordenador ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('lote com pendência bloqueante não é liberado',
+  $q$select public.liberar_lote((select max(id_lote) from public.lote_importacao))$q$);
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+select public.resolver_pendencia((select max(id_pendencia) from public.pendencia_importacao), 'Conversão µg/L -> mg/L cadastrada');
+insert into public.conversao_unidade (id_unidade_origem, id_unidade_destino, fator, aprovado_por)
+values ((select id_unidade from public.unidade_medida where sigla = 'µg/L'), (select id_unidade from public.unidade_medida where sigla = 'mg/L'),
+        0.001, '00000000-0000-0000-0000-000000000003');
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+create temp table rel as select * from public.liberar_lote((select max(id_lote) from public.lote_importacao));
+select pg_temp.verifica('liberar_lote cria 1 relatório', (select count(*) from rel) = 1);
+select pg_temp.verifica('legislação padrão do ponto aplicada',
+  (select count(*) from public.relatorio_legislacao where id_relatorio = (select id_relatorio from rel)) = 1);
+select pg_temp.verifica('amostra em conferência',
+  (select status_amostra from public.amostra where codigo_interno = '900001/2026') = 'em_conferencia');
+
+-- avaliação gravada pela pipeline (aqui simulada)
+insert into public.avaliacao_conformidade (id_relatorio, id_resultado, id_legislacao, id_criterio, status, limite_aplicado, versao_pipeline)
+select (select id_relatorio from rel), r.id_resultado, c.id_legislacao, c.id_criterio,
+       case e.codigo_ensaio when 'DEMO-TMP' then 'nao_atende' when 'DEMO-ZN' then 'nao_atende' else 'atende' end,
+       to_jsonb(c), '0.1.0'
+from public.resultado_ensaio r
+join public.ensaio e on e.id_ensaio = r.id_ensaio
+join public.criterio_regulatorio c on c.id_ensaio = r.id_ensaio;
+select pg_temp.verifica('6 avaliações gravadas', (select count(*) from public.avaliacao_conformidade) = 6);
+
+update public.relatorio set parecer_sugerido = 'Os resultados atendem às especificações aplicadas neste documento, exceto para os parâmetros Temperatura e Zinco total (CONAMA 430/2011).',
+                            parecer_conclusivo = 'desfavoravel'
+where id_relatorio = (select id_relatorio from rel);
+select pg_temp.deve_falhar('coordenador não altera parecer final',
+  $q$update public.relatorio set parecer_final = 'Atende' where id_relatorio = (select id_relatorio from rel)$q$);
+select pg_temp.deve_falhar('coordenador não aprova direto da conferência',
+  $q$update public.relatorio set status_relatorio = 'aprovado' where id_relatorio = (select id_relatorio from rel)$q$);
+update public.relatorio set status_relatorio = 'conferido' where id_relatorio = (select id_relatorio from rel);
+select pg_temp.verifica('conferido_por preenchido pelo banco',
+  (select conferido_por from public.relatorio where id_relatorio = (select id_relatorio from rel)) = '00000000-0000-0000-0000-000000000002');
+select pg_temp.deve_falhar('coordenador não aprova relatório conferido',
+  $q$update public.relatorio set status_relatorio = 'aprovado' where id_relatorio = (select id_relatorio from rel)$q$);
+select pg_temp.deve_falhar('avaliação não muda depois de conferido',
+  $q$update public.avaliacao_conformidade set status = 'atende'$q$);
+reset role;
+
+-- ---------------- gerente ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+select pg_temp.deve_falhar('não se forja aprovador',
+  $q$do $d$ begin
+       update public.relatorio set aprovado_por = '00000000-0000-0000-0000-000000000001' where id_relatorio = (select id_relatorio from rel);
+       if (select aprovado_por from public.relatorio where id_relatorio = (select id_relatorio from rel)) is null then
+         raise exception 'campo ignorado, como esperado'; end if; end $d$$q$);
+update public.relatorio set parecer_final = 'Os resultados atendem às especificações aplicadas neste documento, exceto para os parâmetros Temperatura e Zinco total (CONAMA 430/2011). Recomenda-se nova coleta.'
+where id_relatorio = (select id_relatorio from rel);
+update public.relatorio set status_relatorio = 'aprovado' where id_relatorio = (select id_relatorio from rel);
+select pg_temp.verifica('aprovado_por = gerente',
+  (select aprovado_por from public.relatorio where id_relatorio = (select id_relatorio from rel)) = '00000000-0000-0000-0000-000000000003');
+select pg_temp.verifica('amostra aprovada',
+  (select status_amostra from public.amostra where codigo_interno = '900001/2026') = 'aprovada');
+select pg_temp.verifica('histórico registra mudança de parecer e status',
+  (select count(*) from public.relatorio_historico where id_relatorio = (select id_relatorio from rel)
+     and campo in ('parecer_final', 'status_relatorio')) >= 3);
+select pg_temp.deve_falhar('relatório aprovado é imutável',
+  $q$update public.relatorio set parecer_final = 'outro' where id_relatorio = (select id_relatorio from rel)$q$);
+select pg_temp.deve_falhar('resultado de amostra aprovada é imutável',
+  $q$update public.resultado_ensaio set valor_numerico = 5 where id_ensaio = (select id_ensaio from public.ensaio where codigo_ensaio = 'DEMO-ZN')$q$);
+select pg_temp.deve_falhar('critério já usado não muda o limite',
+  $q$update public.criterio_regulatorio set valor_max_permitido = 7 where id_ensaio = (select id_ensaio from public.ensaio where codigo_ensaio = 'DEMO-ZN')$q$);
+update public.criterio_regulatorio set vigencia_fim = '2026-12-31' where id_ensaio = (select id_ensaio from public.ensaio where codigo_ensaio = 'DEMO-ZN');
+select pg_temp.verifica('critério usado aceita encerrar vigência', true);
+select pg_temp.deve_falhar('vigências sobrepostas são recusadas',
+  $q$insert into public.criterio_regulatorio (id_legislacao, id_ensaio, id_unidade, tipo_limite, valor_max_permitido, texto_vmp, vigencia_inicio)
+     select id_legislacao, id_ensaio, id_unidade, 'maximo', 4, 'até 4', '2026-06-01' from public.criterio_regulatorio
+     where id_ensaio = (select id_ensaio from public.ensaio where codigo_ensaio = 'DEMO-ZN')$q$);
+select pg_temp.deve_falhar('gerente não muda o próprio cargo',
+  $q$update public.usuario set id_cargo = 1 where id_usuario = '00000000-0000-0000-0000-000000000003'$q$);
+select pg_temp.deve_falhar('ninguém apaga auditoria', $q$delete from public.auditoria$q$);
+select pg_temp.verifica('gerente lê auditoria', (select count(*) from public.auditoria) > 0);
+reset role;
+
+-- ---------------- vínculo manual (0008) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+update public.ponto_coleta set id_origem_padrao = (select id_origem from public.origem_amostra where descricao = 'Efluente Tratado')
+where codigo_ponto = 'ETE-01';
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+insert into public.lote_importacao (nome_arquivo, hash_sha256, layout, versao_pipeline)
+values ('demo2.xlsx', repeat('c', 64), 'amostra_resultado', '0.1.0');
+insert into public.amostra (codigo_interno, data_hora_coleta, id_lote)
+select v.cod, '2026-11-15 09:00-03', (select max(id_lote) from public.lote_importacao)
+from (values ('900002/2026'), ('900003/2026')) as v(cod);
+insert into public.resultado_ensaio (id_amostra, id_ensaio, id_lote, resultado_original, operador_resultado, valor_numerico, id_unidade, status_resultado)
+select a.id_amostra, e.id_ensaio, a.id_lote, '7', '=', 7, e.id_unidade, 'valido'
+from public.amostra a, public.ensaio e where a.codigo_interno in ('900002/2026', '900003/2026') and e.codigo_ensaio = 'DEMO-PH';
+select pg_temp.verifica('vincular_amostras vincula 2 de uma vez',
+  public.vincular_amostras(array(select id_amostra from public.amostra where codigo_interno in ('900002/2026', '900003/2026')),
+                           (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01')) = 2);
+select pg_temp.verifica('vínculo registra quem vinculou e preenche a origem padrão do ponto',
+  (select bool_and(vinculado_por = '00000000-0000-0000-0000-000000000001' and vinculo_tipo = 'manual' and id_origem is not null)
+   from public.amostra where codigo_interno in ('900002/2026', '900003/2026')));
+insert into public.ponto_alias (texto_normalizado, id_ponto_coleta)
+values ('saída da ete', (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'));
+select pg_temp.deve_falhar('técnico não forja quem vinculou',
+  $q$do $d$ begin
+       update public.amostra set vinculado_por = '00000000-0000-0000-0000-000000000003' where codigo_interno = '900002/2026';
+       if (select vinculado_por from public.amostra where codigo_interno = '900002/2026') = '00000000-0000-0000-0000-000000000001' then
+         raise exception 'campo ignorado, como esperado'; end if; end $d$$q$);
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('lote vinculado é liberado com 2 relatórios',
+  (select count(*) from public.liberar_lote((select max(id_lote) from public.lote_importacao))) = 2);
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('ponto não muda depois da liberação',
+  $q$update public.amostra set id_ponto_coleta = (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01')
+     where codigo_interno = '900002/2026'$q$);
+reset role;
+
+-- ---------------- estrutura ----------------
+select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+              where n.nspname = 'public' and c.relkind = 'r' and not (c.relrowsecurity and c.relforcerowsecurity)));
+select pg_temp.verifica('anon sem EXECUTE em funções além das de login',
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+                and p.proname not in ('login_bloqueado', 'registrar_falha_login', 'hash_email')),
+  (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+     and p.proname not in ('login_bloqueado', 'registrar_falha_login', 'hash_email')));
+
+-- ---------------- resumo ----------------
+select n, case when ok then 'PASSOU' else 'FALHOU' end as status, teste, left(detalhe, 90) as detalhe
+from resultado_teste order by n;
+select count(*) filter (where ok) as passaram, count(*) filter (where not ok) as falharam from resultado_teste;

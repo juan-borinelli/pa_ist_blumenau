@@ -1,0 +1,44 @@
+digraph UC {
+  graph [rankdir=LR, fontname="Helvetica", fontsize=13, nodesep=0.18, ranksep=0.9, pad=0.3, label="Motor de Conformidade IST Blumenau — casos de uso v2 (21/11/2026)\nCargos superiores herdam todos os casos de uso dos inferiores", labelloc=t];
+  node [fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9, arrowhead=none, color="#555555"];
+
+  // atores
+  tec  [shape=none, label="🧍\nTécnico de laboratório\n(nível 1)", fontsize=12];
+  coord[shape=none, label="🧍\nCoordenador de relatórios\n(nível 2)", fontsize=12];
+  ger  [shape=none, label="🧍\nGerente técnico /\nAdministrador (nível 3)", fontsize=12];
+  coord -> tec [arrowhead=onormal, style=solid, color="#888888", label="herda"];
+  ger -> coord [arrowhead=onormal, style=solid, color="#888888", label="herda"];
+
+  subgraph cluster_sis {
+    label="Sistema"; style=rounded; color="#333333";
+    subgraph cluster_n1 { label="Nível 1 — operação"; style="rounded,filled"; fillcolor="#eef5ff"; color="#9bb7e0";
+      uc01 [shape=ellipse, label="UC01 Autenticar-se"];
+      uc02 [shape=ellipse, label="UC02 Importar lote\nde resultados"];
+      uc03 [shape=ellipse, label="UC03 Tratar pendências\nda importação"];
+      uc04 [shape=ellipse, label="UC04 Consultar amostras,\nresultados e alertas"];
+    }
+    subgraph cluster_n2 { label="Nível 2 — conferência e cadastros"; style="rounded,filled"; fillcolor="#eefaf0"; color="#9cd3a8";
+      uc05 [shape=ellipse, label="UC05 Liberar lote\npara conferência"];
+      uc06 [shape=ellipse, label="UC06 Conferir avaliação\nde conformidade"];
+      uc07 [shape=ellipse, label="UC07 Exportar relatório\nde conformidade"];
+      uc08 [shape=ellipse, label="UC08 Analisar histórico\ne tendência"];
+      uc09 [shape=ellipse, label="UC09 Manter clientes\ne pontos de coleta"];
+      uc10 [shape=ellipse, label="UC10 Manter catálogo técnico\n(ensaios, unidades, matrizes)"];
+    }
+    subgraph cluster_n3 { label="Nível 3 — decisão técnica e administração"; style="rounded,filled"; fillcolor="#fff4e8"; color="#e6b98a";
+      uc11 [shape=ellipse, label="UC11 Emitir parecer técnico\ne aprovar resultado", penwidth=2];
+      uc12 [shape=ellipse, label="UC12 Manter legislações,\nclasses e critérios"];
+      uc13 [shape=ellipse, label="UC13 Administrar\nusuários e cargos"];
+      uc14 [shape=ellipse, label="UC14 Consultar trilha\nde auditoria"];
+    }
+    subgraph cluster_auto { label="Automático (sem ator)"; style="rounded,dashed"; color="#999999";
+      auto [shape=note, fontsize=10, label="A1 Validar arquivo e esquema\lA2 Normalizar valores (16 formatos)\lA3 Classificar ensaios não analíticos\lA4 Aplicar legislações padrão do ponto\lA5 Avaliar conformidade\lA6 Gerar parecer sugerido\lA7 Detectar desvio histórico\lA8 Checar correlação entre ensaios\lA9 Registrar auditoria\lA10 Limpar dados temporários\l"];
+    }
+  }
+  tec -> {uc01 uc02 uc03 uc04};
+  coord -> {uc05 uc06 uc07 uc08 uc09 uc10};
+  ger -> {uc11 uc12 uc13 uc14};
+  uc02 -> auto [style=dashed, arrowhead=vee, label="dispara A1–A3", color="#999999"];
+  uc05 -> auto [style=dashed, arrowhead=vee, label="dispara A4–A8", color="#999999"];
+}

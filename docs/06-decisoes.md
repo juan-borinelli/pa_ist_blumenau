@@ -1,0 +1,57 @@
+# Decisões e perguntas em aberto
+
+## Decisões
+
+| Data | Decisão | Motivo |
+| --- | --- | --- |
+| 20/11/2026 | Entrada é o `.xlsx` exportado do UltraLIMS (layouts `amostra_resultado` e `expedicao`), não CSV | É o que o IST exporta hoje |
+| 20/11/2026 | Pipeline em pacote Python separado, sem Streamlit e sem banco | Testável e reproduzível |
+| 20/11/2026 | Autorização em três camadas: interface, servidor (Python) e banco (RLS + triggers) | Esconder botão não protege |
+| 21/11/2026 | Escopo: sistema "mais completo" que o desafio do IST, aprovado pela professora, mas com o objetivo original: importar, tratar, avaliar e devolver | Comunicação com o IST indefinida |
+| 21/11/2026 | Banco: Supabase (projeto já criado) | Auth, backup e RLS prontos |
+| 21/11/2026 | Streamlit Community Cloud só para MVP e testes, com dados fictícios ou anonimizados | Apps ficam nos EUA e os termos proíbem uso comercial |
+| 21/11/2026 | Portal do cliente suspenso, aguardando a professora | Fora do MVP |
+| 21/11/2026 | Dicionário de dados é a fonte oficial do modelo; o conceitual antigo foi descartado | O conceitual usado no dicionário se perdeu |
+| 21/11/2026 | Diagrama de casos de uso geral antigo descartado; casos de uso v2 com 14 UCs e 3 cargos com herança | Simplificar e automatizar |
+| 21/11/2026 | Cargos: Gerente técnico/Administrador (3) > Coordenador de relatórios (2) > Técnico de laboratório (1) | Definido pelo autor |
+| 21/11/2026 | Proposta comercial, amostragem, recebimento, atribuição e lançamento manual fora do MVP | O UltraLIMS faz; não serve ao objetivo |
+| 21/11/2026 | Portaria SES 1468: códigos diferentes do mesmo analito são cadastros distintos; um critério por código, agrupados por `ensaio.analito` | Não é erro de digitação |
+| 21/11/2026 | Unidade divergente: apelido para grafia; conversão só com fator aprovado pelo Gerente e só para comparar; senão `nao_avaliavel` | Respostas do IST sobre unidades e acreditação |
+| 21/11/2026 | VMP em texto interpretado por um único módulo (`pipeline/vmp.py`), usado no cadastro e na verificação cruzada da importação | Um lugar só para a regra |
+| 21/11/2026 | Coordenada do ensaio 8438 não é avaliada; é comparada com o ponto (tolerância 100 m) e não fica guardada em outro lugar | Minimização (LGPD) e detecção de erro de ponto |
+| 21/11/2026 | "Mudar parecer" sem justificativa obrigatória, com histórico automático | Resposta do IST |
+| 21/11/2026 | Alerta de desvio: média + k × desvio padrão, k = 1,2 provisório | "20% do desvio" (k = 0,2) alertaria ~42% dos resultados |
+| 21/11/2026 | Segregação conferente ≠ aprovador: configurável, desligada | O Gerente herda a conferência |
+| 21/11/2026 | Vínculo amostra → cliente/ponto feito manualmente num painel (UC03), em lote, com sugestões aprendidas (`ponto_alias`) e conferência do coordenador na liberação | A exportação do UltraLIMS não traz cliente nem ponto |
+
+## Perguntas em aberto para o IST
+
+| # | Pergunta | Bloqueia? |
+| --- | --- | --- |
+| 1 | Existe exportação com cliente, ponto, matriz e origem por amostra? | Não: resolvido pelo painel de vínculo manual. Se existir, a sugestão vira automática |
+| 2 | Como o parecer volta ao UltraLIMS/PRL? (copiar texto, importar arquivo?) | Formato do UC07 |
+| 3 | Regra do desvio: k = 0,2, 1,2 ou "20% acima da média"? Mínimo de resultados? Queda também alerta? | Valor de `desvio_k` |
+| 4 | Quando o LQ é maior que o limite legal (ex.: `<0,10` contra máximo 0,05), como o parecer é escrito? | Texto do status `inconclusivo` |
+| 5 | Conversão de unidade cadastrada e aprovada, usada só para comparar, é aceitável? | Camada 2 do problema 1 |
+| 6 | `µS` e `µS/cm` na condutividade são a mesma coisa no UltraLIMS? | Apelido de unidade |
+| 7 | O que significa `PA` no VMP? | Interpretador de VMP |
+| 8 | Dá para incluir legislação e classe na exportação de expedição? | Verificação cruzada de VMP |
+| 9 | Por que o mesmo analito tem dois códigos na Portaria SES 1468? | Não |
+| 10 | Quais correlações entre ensaios vocês conferem? | Lista em `regra_correlacao` |
+| 11 | Prazo de guarda de registros de ensaio e laudo | Política de retenção |
+| 12 | Amostras com ano do código diferente do ano da coleta são normais? | Não |
+
+## Plano de construção
+
+Cada etapa termina com testes verdes. A ordem prioriza o que destrava as outras.
+
+1. **Fundação:** repositório, `pyproject.toml`, `ruff`, `pytest`, `.gitignore`, `.streamlit/config.toml`, CI com `pytest`, `ruff`, `pip-audit` e `gitleaks`.
+2. **Banco:** `supabase db push` das migrations, `seed.sql`, `seed_demo.sql`, primeiro Gerente.
+3. **Pipeline núcleo:** `valores.py`, `conformidade.py`, `vmp.py`, `unidades.py` com todos os testes da especificação.
+4. **Esqueleto do app:** login (UC01), sessão, `exigir_permissao`, `st.navigation` por permissão, logout, bloqueio por força bruta.
+5. **Importação:** layouts, esquema, classificação, prévia e gravação (UC02), pendências (UC03).
+6. **Cadastros:** UC09, UC10, UC12 (com interpretador de VMP), UC13.
+7. **Conferência:** liberar lote (UC05), avaliação, parecer sugerido, conferência (UC06).
+8. **Aprovação e saída:** UC11, exportação (UC07), consulta (UC04).
+9. **Histórico:** alerta de desvio (A7), correlação (A8), UC08.
+10. **Operação:** auditoria (UC14), limpeza (A10), checklist de produção do documento de arquitetura.
