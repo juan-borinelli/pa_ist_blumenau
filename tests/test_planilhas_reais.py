@@ -29,7 +29,8 @@ def test_amostra_resultado_real_bate_com_a_spec():
 def test_expedicao_real_bate_com_a_spec():
     p = preparar_importacao(EXPEDICAO.read_bytes(), EXPEDICAO.name, CatalogoImportacao(categorias=NAO_ANALITICOS))
     assert len(p.resultados) == 15 and len(p.amostras) == 6
-    assert not p.recusadas and not p.avisos
+    assert not p.recusadas
+    assert all(a.mensagem.startswith("Unidade") for a in p.avisos)  # catálogo vazio de unidades
     assert not [x for x in p.pendencias if x.tipo == "valor_nao_reconhecido"]
     coordenadas = p.resultados[p.resultados["codigo_ensaio"] == "8438"]
     assert coordenadas["latitude"].notna().all()

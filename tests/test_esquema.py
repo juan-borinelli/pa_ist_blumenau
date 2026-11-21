@@ -106,8 +106,16 @@ def test_conclusao_antes_da_coleta_e_ano_diferente_viram_aviso():
     ]
 
 
-def test_amostra_ja_aprovada_gera_pendencia_bloqueante_de_nivel_3():
-    _, pendencias, _, _ = validar(_canonico(linhas_amostra_resultado()), amostras_aprovadas={"90002/2026"})
+def test_amostra_ja_aprovada_gera_pendencia_bloqueante_de_nivel_3_e_sai_do_lote():
+    df, pendencias, recusadas, _ = validar(_canonico(linhas_amostra_resultado()), amostras_aprovadas={"90002/2026"})
     assert [(p.tipo, p.codigo_amostra, p.bloqueante, p.nivel_resolucao) for p in pendencias] == [
         ("amostra_ja_aprovada", "90002/2026", True, 3)
     ]
+    assert "90002/2026" not in set(df["codigo_amostra"]) and not recusadas
+
+
+def test_amostra_em_andamento_e_recusada_com_motivo():
+    em_andamento = {"90001/2026": "já está em conferência"}
+    df, pendencias, recusadas, _ = validar(_canonico(linhas_amostra_resultado()), amostras_em_andamento=em_andamento)
+    assert [(r.linha_planilha, r.motivo) for r in recusadas] == [(2, "Amostra 90001/2026 já está em conferência")]
+    assert "90001/2026" not in set(df["codigo_amostra"]) and not pendencias

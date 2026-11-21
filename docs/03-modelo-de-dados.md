@@ -132,6 +132,7 @@ erDiagram
 1. Instale o [Supabase CLI](https://supabase.com/docs/guides/cli) e, na raiz do repositório, rode `supabase link --project-ref <ref do seu projeto>`.
 2. `supabase db push` aplica as migrations em ordem.
 3. Rode `supabase/seed.sql` uma vez pelo SQL Editor (dados de referência: cargos, permissões, unidades...).
+   Depois, `supabase/seed_ensaios.sql` (catálogo de ensaios do UltraLIMS, idempotente; regenere com `uv run python -m scripts.gerar_catalogo_ensaios <planilhas>`).
 4. Em desenvolvimento, rode também `supabase/seed_demo.sql` (dados fictícios). Nunca em produção.
 5. Crie o primeiro usuário em Authentication → Users e insira a linha dele em `usuario` com `id_cargo = 3` pelo SQL Editor. Os próximos usuários são criados pelo app (UC13).
 

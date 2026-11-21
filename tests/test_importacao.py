@@ -28,7 +28,8 @@ def test_previa_da_expedicao():
         ("amostra_sem_ponto", "70002"),
     ]
     assert p.bloqueantes == 2
-    assert not p.recusadas and not p.avisos
+    assert not p.recusadas
+    assert all(a.mensagem.startswith("Unidade") for a in p.avisos)  # catálogo de teste sem unidades
 
 
 def test_previa_da_planilha_larga_com_ensaios_desconhecidos():
@@ -78,3 +79,65 @@ def test_sugerir_ponto():
     assert sugerir_ponto("Poço Exemplo B", aliases) == 3
     assert sugerir_ponto("Poço Exemplo C", aliases) is None
     assert sugerir_ponto(None, aliases) is None
+
+
+def _catalogo_com_unidades():
+    from pipeline.unidades import CatalogoUnidades, chave_unidade
+
+    apelidos = {"Pt/Co": 1, "µg/L": 2, "-": 3, "NTU": 4}
+    return CatalogoImportacao(
+        categorias=CATALOGO.categorias,
+        unidades=CatalogoUnidades(apelidos={chave_unidade(a): i for a, i in apelidos.items()}),
+    )
+
+
+def test_unidade_resolvida_pelo_apelido_e_aviso_para_desconhecida():
+    p = preparar_importacao(expedicao_xlsx(), "e.xlsx", _catalogo_com_unidades())
+    por_ensaio = dict(zip(p.resultados["codigo_ensaio"], p.resultados["id_unidade"], strict=False))
+    assert (por_ensaio["16"], por_ensaio["6178"], por_ensaio["793"], por_ensaio["8437"]) == (1, 2, 3, None)
+    assert [a.mensagem for a in p.avisos] == [
+        "Unidade 'µS' não cadastrada: o resultado fica sem unidade até o cadastro (UC10)"
+    ]
+
+
+def test_payload_para_gravar_lote():
+    import json
+
+    from pipeline.importacao import montar_payload
+
+    p = preparar_importacao(amostra_resultado_xlsx(), "a.xlsx", CATALOGO)
+    corpo = montar_payload(p)
+    texto = json.dumps(corpo)  # serializável sem conversor
+    assert json.loads(texto) == corpo
+    assert (len(corpo["amostras"]), len(corpo["resultados"]), len(corpo["pendencias"])) == (3, 19, 16)
+    assert {e["codigo_ensaio"] for e in corpo["ensaios_novos"]} == {
+        "91", "326", "334", "92", "132", "112", "784", "4329", "145", "15970", "794", "3586",
+    }  # fmt: skip
+    a1 = corpo["amostras"][0]
+    assert (a1["codigo_interno"], a1["data_coleta"]) == ("90001/2026", "2026-03-02T09:15:00-03:00")
+    r = next(x for x in corpo["resultados"] if x["codigo_ensaio"] == "132" and x["codigo_amostra"] == "90002/2026")
+    assert (r["operador"], r["valor_numerico"], r["resultado_original"]) == ("=", "3360000000", " 3.360.000.000")
+    assert not any(isinstance(v, float) for x in corpo["resultados"] for v in x.values())
+
+
+def test_aprovada_vira_pendencia_e_em_andamento_e_recusada_na_previa():
+    catalogo = CatalogoImportacao(
+        categorias=CATALOGO.categorias,
+        amostras_aprovadas={"70001"},
+        amostras_em_andamento={"70002": "está no lote 9, aguardando liberação"},
+    )
+    p = preparar_importacao(expedicao_xlsx(), "e.xlsx", catalogo)
+    assert p.resultados.empty and p.amostras.empty
+    assert [x.tipo for x in p.pendencias] == ["amostra_ja_aprovada"]
+    assert {r.motivo for r in p.recusadas} == {"Amostra 70002 está no lote 9, aguardando liberação"}
+
+
+def test_catalogo_pode_ser_funcao_dos_codigos_do_arquivo():
+    pedidos = []
+
+    def carregar(codigos):
+        pedidos.append(codigos)
+        return CATALOGO
+
+    preparar_importacao(expedicao_xlsx(), "e.xlsx", carregar)
+    assert pedidos == [["70001", "70002"]]

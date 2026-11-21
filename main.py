@@ -23,6 +23,8 @@ class Pagina:
 # Uma página por caso de uso; entra aqui quando o arquivo existir.
 PAGINAS: list[Pagina] = [
     Pagina("pages/home.py", "Início", ":material/home:", "amostra.ver", "Geral"),
+    Pagina("pages/importar.py", "Importar resultados", ":material/upload:", "lote.importar", "Importação"),
+    Pagina("pages/pendencias.py", "Pendências e vínculo", ":material/rule:", "lote.importar", "Importação"),
 ]
 
 

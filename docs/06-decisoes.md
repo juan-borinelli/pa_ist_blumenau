@@ -29,6 +29,11 @@
 | 21/11/2026 | Data inválida, conclusão antes da coleta e ano do código diferente do ano da coleta são avisos da prévia (não gravados) | Não há tipo de pendência não bloqueante para isso; não impedem a avaliação |
 | 21/11/2026 | Na expedição, resultado vazio é `sem_resultado` (o ensaio foi pedido); no layout largo, célula vazia é ensaio não pedido e é descartada | Na expedição toda linha é um ensaio pedido |
 | 21/11/2026 | Testes da importação usam planilhas sintéticas geradas em memória (`tests/fixtures/planilhas.py`); as reais ficam só em `input/` e têm um teste local que confere as contagens da spec | Nenhum dado do IST no repositório |
+| 21/11/2026 | Gravação do lote por uma função `gravar_lote(jsonb)` (migration 0009), `security invoker`, numa transação: ou entra tudo ou nada | Vários inserts pelo PostgREST deixariam lote pela metade em caso de erro |
+| 21/11/2026 | Reimportação: amostra aprovada vira pendência `amostra_ja_aprovada` e não é regravada; amostra em conferência ou num lote aguardando liberação é recusada; amostra `importada` de lote rejeitado, cancelado ou liberado (incompleta) é regravada no lote novo | Deixa corrigir e completar amostras sem mexer no que já está em conferência |
+| 21/11/2026 | Na reimportação, resultados de ensaios que não vieram no arquivo novo continuam os antigos (não há delete de resultado) | MVP; rever se o IST reimportar com ensaios removidos |
+| 21/11/2026 | Catálogo inicial de ensaios gerado pelos cabeçalhos das exportações (`supabase/seed_ensaios.sql`, 318 ensaios `pendente_revisao` sem avaliar conformidade) | Sem ele, o primeiro lote real teria ~320 pendências `ensaio_desconhecido` |
+| 21/11/2026 | Cada vínculo confirmado alimenta `ponto_alias` pela função `registrar_alias_ponto` (texto normalizado pela pipeline) | A spec pede `usos + 1` e o `vincular_amostras` não fazia |
 
 ## Perguntas em aberto para o IST
 

@@ -232,6 +232,80 @@ select pg_temp.deve_falhar('ponto não muda depois da liberação',
      where codigo_interno = '900002/2026'$q$);
 reset role;
 
+-- ---------------- gravar_lote (UC02, migration 0009) ----------------
+create temp table lote_json (nome text primary key, j jsonb);
+grant all on lote_json to authenticated;
+insert into lote_json values ('novo', $j${
+  "nome_arquivo": "expedicao.xlsx", "hash_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "layout": "expedicao", "versao_pipeline": "0.1.0",
+  "ensaios_novos": [{"codigo_ensaio": "77701", "descricao": "Ensaio novo de teste"}],
+  "amostras": [{"codigo_interno": "70001", "codigo_externo": "70001.BNU.2026", "descricao_ponto": "Ponto X",
+                "data_coleta": "2026-03-05T00:00:00-03:00", "data_conclusao": null}],
+  "resultados": [
+    {"codigo_amostra": "70001", "codigo_ensaio": "DEMO-PH", "resultado_original": "7.2", "operador": "=",
+     "valor_numerico": "7.2", "valor_texto": null, "id_unidade": null, "lq": null,
+     "data_inicio_ensaio": null, "data_conclusao_ensaio": null, "status": "valido"},
+    {"codigo_amostra": "70001", "codigo_ensaio": "77701", "resultado_original": "4,6.1", "operador": null,
+     "valor_numerico": null, "valor_texto": null, "id_unidade": null, "lq": null,
+     "data_inicio_ensaio": null, "data_conclusao_ensaio": null, "status": "nao_reconhecido"}],
+  "pendencias": [
+    {"tipo": "amostra_sem_ponto", "bloqueante": true, "nivel_resolucao": 1, "mensagem": "sem ponto",
+     "codigo_amostra": "70001", "codigo_ensaio": null, "valor_original": null},
+    {"tipo": "ensaio_desconhecido", "bloqueante": true, "nivel_resolucao": 2, "mensagem": "77701 desconhecido",
+     "codigo_amostra": null, "codigo_ensaio": "77701", "valor_original": null},
+    {"tipo": "valor_nao_reconhecido", "bloqueante": true, "nivel_resolucao": 1, "mensagem": "valor",
+     "codigo_amostra": "70001", "codigo_ensaio": "77701", "valor_original": "4,6.1"}]
+}$j$);
+insert into lote_json select 'quebrado', jsonb_set(j, '{resultados,0,status}', '"invalido"') from lote_json where nome = 'novo';
+insert into lote_json select 'reimporta', jsonb_set(jsonb_set(j, '{resultados,0,valor_numerico}', '"7.5"'),
+  '{hash_sha256}', to_jsonb(repeat('f', 64))) from lote_json where nome = 'novo';
+insert into lote_json select 'aprovada', jsonb_set(j, '{amostras,0,codigo_interno}', '"900001/2026"')
+  from lote_json where nome = 'novo';
+
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('gravar_lote é atômico: erro no meio não deixa lote',
+  $q$select public.gravar_lote((select j from lote_json where nome = 'quebrado'))$q$);
+select pg_temp.verifica('nada gravado do lote quebrado',
+  not exists (select 1 from public.amostra where codigo_interno = '70001')
+  and not exists (select 1 from public.ensaio where codigo_ensaio = '77701'));
+select pg_temp.verifica('técnico grava lote com gravar_lote',
+  public.gravar_lote((select j from lote_json where nome = 'novo')) > 0);
+select pg_temp.verifica('lote com contagens e dono',
+  (select (qtd_amostras, qtd_resultados, id_usuario) = (1, 2, '00000000-0000-0000-0000-000000000001'::uuid)
+   from public.lote_importacao where hash_sha256 = repeat('e', 64)));
+select pg_temp.verifica('ensaio desconhecido criado como pendente_revisao sem avaliar',
+  (select (situacao_cadastro, avalia_conformidade) = ('pendente_revisao', false)
+   from public.ensaio where codigo_ensaio = '77701'));
+select pg_temp.verifica('3 pendências ligadas a amostra e resultado',
+  (select count(*) = 3 and count(id_amostra) = 2 and count(id_resultado) = 1
+   from public.pendencia_importacao p join public.lote_importacao l using (id_lote)
+   where l.hash_sha256 = repeat('e', 64)));
+select pg_temp.deve_falhar('não reimporta amostra de lote aguardando liberação',
+  $q$select public.gravar_lote((select j from lote_json where nome = 'reimporta'))$q$);
+update public.lote_importacao set status_lote = 'cancelado' where hash_sha256 = repeat('e', 64);
+select pg_temp.verifica('reimporta depois de cancelar o lote anterior',
+  public.gravar_lote((select j from lote_json where nome = 'reimporta')) > 0);
+select pg_temp.verifica('reimportação atualiza resultado e lote da amostra',
+  (select r.valor_numerico = 7.5 and a.id_lote = r.id_lote and a.id_lote = (select id_lote from public.lote_importacao
+     where hash_sha256 = repeat('f', 64))
+   from public.resultado_ensaio r join public.amostra a using (id_amostra) join public.ensaio e using (id_ensaio)
+   where a.codigo_interno = '70001' and e.codigo_ensaio = 'DEMO-PH'));
+select pg_temp.deve_falhar('amostra aprovada não é regravada',
+  $q$select public.gravar_lote((select j from lote_json where nome = 'aprovada'))$q$);
+select public.registrar_alias_ponto(array['ponto x', 'ponto x', ''],
+  (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'));
+select public.registrar_alias_ponto(array['ponto x'], (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'));
+select pg_temp.verifica('ponto_alias aprende com o vínculo (usos + 1)',
+  (select usos from public.ponto_alias where texto_normalizado = 'ponto x') = 2);
+reset role;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000004');
+set role authenticated;
+select pg_temp.deve_falhar('usuário inativo não grava lote',
+  $q$select public.gravar_lote((select j from lote_json where nome = 'novo'))$q$);
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace

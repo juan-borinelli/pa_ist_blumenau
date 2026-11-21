@@ -60,3 +60,27 @@ def test_sessao_inativa_volta_ao_login_com_aviso():
 
 # Logout: o AppTest não reexecuta o main.py com st.navigation depois do clique;
 # testado no navegador (Playwright).
+
+
+def _pagina(arquivo, auth):
+    at = AppTest.from_file(str(Path(__file__).parent.parent / arquivo), default_timeout=10)
+    at.session_state["_auth"] = auth
+    return at.run()
+
+
+def test_pagina_importar_mostra_o_envio_para_o_tecnico():
+    at = _pagina("pages/importar.py", _auth({"amostra.ver", "lote.importar"}))
+    assert not at.exception and not at.error
+    assert at.title[0].value == "Importar resultados"
+
+
+def test_pagina_importar_barra_quem_nao_tem_permissao():
+    at = _pagina("pages/importar.py", _auth({"amostra.ver"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_pendencias_barra_quem_nao_tem_permissao():
+    at = _pagina("pages/pendencias.py", _auth({"amostra.ver"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."

@@ -8,5 +8,6 @@ run() { psql -d ist -v ON_ERROR_STOP=1 -q -f "$1" >/dev/null; }
 run tests/00_stub_supabase.sql
 for f in migrations/*.sql; do run "$f"; done
 run seed.sql
+run seed_ensaios.sql
 run seed_demo.sql
 psql -d ist -q -f tests/10_fluxo_e_permissoes.sql | sed -n '/ n  | status/,$p'

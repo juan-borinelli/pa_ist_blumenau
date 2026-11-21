@@ -7,7 +7,7 @@ amostra têm as linhas recusadas (não há tipo de pendência para isso no banco
 from __future__ import annotations
 
 import re
-from collections.abc import Set
+from collections.abc import Mapping, Set
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,11 @@ _RE_CODIGO_AMOSTRA = re.compile(r"^[0-9]+(/[0-9]{4})?$")
 _FORMATOS_DATA = ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y")
 _COLUNAS_DATA = ("data_coleta", "data_conclusao_amostra", "data_inicio_ensaio", "data_conclusao_ensaio")
 _CABECALHO_AMOSTRA = ("codigo_externo", "descricao_ponto", "data_coleta", "data_conclusao_amostra")
+
+
+def codigo_amostra_valido(codigo: object) -> bool:
+    """'118420/2025' ou '67634' (mesmo check da coluna amostra.codigo_interno)."""
+    return isinstance(codigo, str) and bool(_RE_CODIGO_AMOSTRA.match(codigo))
 
 
 def converter_data(valor: object) -> datetime | None:
@@ -40,9 +45,15 @@ def converter_data(valor: object) -> datetime | None:
 
 
 def validar(
-    df: pd.DataFrame, amostras_aprovadas: Set[str] = frozenset()
+    df: pd.DataFrame,
+    amostras_aprovadas: Set[str] = frozenset(),
+    amostras_em_andamento: Mapping[str, str] = {},  # noqa: B006 - só leitura
 ) -> tuple[pd.DataFrame, list[Pendencia], list[LinhaRecusada], list[Aviso]]:
-    """Devolve (linhas aceitas com datas convertidas, pendências, linhas recusadas, avisos)."""
+    """Devolve (linhas aceitas com datas convertidas, pendências, linhas recusadas, avisos).
+
+    `amostras_aprovadas`: viram pendência amostra_ja_aprovada e saem do lote (não podem ser regravadas).
+    `amostras_em_andamento`: código -> motivo (em conferência, ou num lote aguardando liberação); linhas recusadas.
+    """
     recusadas: list[LinhaRecusada] = []
     avisos: list[Aviso] = []
     pendencias: list[Pendencia] = []
@@ -50,7 +61,7 @@ def validar(
         return df.copy(), pendencias, recusadas, avisos
 
     # 1. código da amostra
-    codigo_ok = df["codigo_amostra"].map(lambda c: isinstance(c, str) and bool(_RE_CODIGO_AMOSTRA.match(c)))
+    codigo_ok = df["codigo_amostra"].map(codigo_amostra_valido)
     for linha, codigo in df.loc[~codigo_ok, ["linha_planilha", "codigo_amostra"]].drop_duplicates().itertuples(False):
         recusadas.append(LinhaRecusada(linha, f"Código de amostra inválido: {codigo!r}", codigo))
     df = df[codigo_ok]
@@ -74,9 +85,19 @@ def validar(
         False
     ):
         recusadas.append(LinhaRecusada(linha, f"Ensaio {ensaio} repetido na amostra {codigo}", codigo))
-    df = df[~repetido].copy()
+    df = df[~repetido]
 
-    # 4. datas
+    # 4. amostras que já existem no banco e não podem ser regravadas
+    andamento = df["codigo_amostra"].isin(amostras_em_andamento.keys())
+    for linha, codigo in df.loc[andamento, ["linha_planilha", "codigo_amostra"]].drop_duplicates().itertuples(False):
+        recusadas.append(LinhaRecusada(linha, f"Amostra {codigo} {amostras_em_andamento[codigo]}", codigo))
+    for codigo in dict.fromkeys(df.loc[df["codigo_amostra"].isin(amostras_aprovadas), "codigo_amostra"]):
+        pendencias.append(
+            Pendencia("amostra_ja_aprovada", f"Amostra {codigo} já foi aprovada e não pode ser reimportada", codigo)
+        )
+    df = df[~andamento & ~df["codigo_amostra"].isin(amostras_aprovadas)].copy()
+
+    # 5. datas
     for coluna in _COLUNAS_DATA:
         convertidas = []
         for codigo, valor in zip(df["codigo_amostra"], df[coluna], strict=True):
@@ -88,7 +109,7 @@ def validar(
         df[coluna] = pd.Series(convertidas, index=df.index, dtype=object)
     avisos = list(dict.fromkeys(avisos))  # a mesma data inválida se repete em cada ensaio da amostra
 
-    # 5. coerência por amostra
+    # 6. coerência por amostra
     por_amostra = df.drop_duplicates("codigo_amostra")
     for codigo, coleta, conclusao in por_amostra[
         ["codigo_amostra", "data_coleta", "data_conclusao_amostra"]
@@ -97,8 +118,4 @@ def validar(
             avisos.append(Aviso("Data de conclusão anterior à data de coleta", codigo))
         if coleta is not None and "/" in codigo and codigo.split("/")[1] != str(coleta.year):
             avisos.append(Aviso(f"Ano do código diferente do ano da coleta ({coleta.year})", codigo))
-        if codigo in amostras_aprovadas:
-            pendencias.append(
-                Pendencia("amostra_ja_aprovada", f"Amostra {codigo} já foi aprovada e não pode ser reimportada", codigo)
-            )
     return df, pendencias, recusadas, avisos
