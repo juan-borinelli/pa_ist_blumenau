@@ -285,12 +285,14 @@ O IST disse que, na conferência, são "verificados os ensaios que possuem algum
 ```text
 pipeline/
   __init__.py          # __version__ = "0.1.0" (vai para lote_importacao.versao_pipeline)
-  arquivo.py           # validar_xlsx(bytes) -> Workbook
-  layouts.py           # detectar_layout(), adaptar_amostra_resultado(), adaptar_expedicao()
-  esquema.py           # validar(df) -> (df, pendencias)
+  arquivo.py           # validar_xlsx(bytes) -> Workbook                             [pronto]
+  layouts.py           # detectar_layout(), adaptar_amostra_resultado(), adaptar_expedicao() [pronto]
+  esquema.py           # validar(df) -> (df, pendencias, recusadas, avisos)          [pronto]
   numeros.py           # números no padrão BR                                        [pronto]
   valores.py           # interpretar(valor) -> Interpretacao                          [pronto]
-  classificacao.py     # categoria por código (lida do cadastro)
+  classificacao.py     # categoria por código (lida do cadastro) + valores           [pronto]
+  vinculo.py           # normalizar_texto_ponto(), sugerir_ponto()                   [pronto]
+  importacao.py        # preparar_importacao(bytes) -> Previa (etapas 1 a 6)         [pronto]
   coordenadas.py       # extrair_coordenada(), distancia_m(), comparar_com_ponto()   [pronto]
   vmp.py               # interpretar_vmp(texto) -> VmpInterpretado                    [pronto]
   unidades.py          # chave_unidade(), CatalogoUnidades                            [pronto]
@@ -298,9 +300,10 @@ pipeline/
   parecer.py           # gerar_parecer(avaliacoes) -> (texto, conclusivo)
   historico.py         # alerta_desvio()
   correlacao.py        # checar(resultados, regras)
-  modelos.py           # dataclasses: Resultado, Criterio, Avaliacao, Pendencia
+  modelos.py           # Pendencia, LinhaRecusada, Aviso, catálogo de pendências     [pronto]
 tests/
-  fixtures/            # planilhas ANONIMIZADAS (nunca as reais)
+  fixtures/planilhas.py # planilhas SINTÉTICAS geradas em memória (nunca as reais)
+  test_planilhas_reais.py # só local: confere as contagens da spec com input/ (pulado no CI)
   test_valores.py      # as 16 linhas da tabela + expedição
   test_vmp.py
   test_conformidade.py # fronteiras: TC-A, TC-B, TC-C da aula; <LQ; >; Ausente; unidade
@@ -309,4 +312,4 @@ tests/
   test_layouts.py
 ```
 
-Os módulos marcados como `[pronto]` já existem com 179 testes passando (`pytest`), incluindo `test_numeros.py` e `test_unidades.py`.
+Os módulos marcados como `[pronto]` já existem com 269 testes passando (`pytest`).

@@ -25,6 +25,10 @@
 | 21/11/2026 | Vínculo amostra → cliente/ponto feito manualmente num painel (UC03), em lote, com sugestões aprendidas (`ponto_alias`) e conferência do coordenador na liberação | A exportação do UltraLIMS não traz cliente nem ponto |
 | 21/11/2026 | Resultado numérico (ex.: `<1`) contra limite qualitativo (`Ausente`) é `nao_avaliavel`, com motivo; o coordenador decide na conferência | Regra "nunca adivinhar": tratar `<1` como ausente seria interpretar o LQ (ver pergunta 13) |
 | 21/11/2026 | Especificidade do critério: matriz e origem > só matriz > só origem > geral | A spec não previa critério só com origem; matriz é o recorte mais forte |
+| 21/11/2026 | Amostra repetida no arquivo com cabeçalho diferente, e ensaio repetido na mesma amostra: as linhas são recusadas e listadas na prévia | Não há tipo de pendência para isso no banco; recusar é o caminho seguro e nada some em silêncio |
+| 21/11/2026 | Data inválida, conclusão antes da coleta e ano do código diferente do ano da coleta são avisos da prévia (não gravados) | Não há tipo de pendência não bloqueante para isso; não impedem a avaliação |
+| 21/11/2026 | Na expedição, resultado vazio é `sem_resultado` (o ensaio foi pedido); no layout largo, célula vazia é ensaio não pedido e é descartada | Na expedição toda linha é um ensaio pedido |
+| 21/11/2026 | Testes da importação usam planilhas sintéticas geradas em memória (`tests/fixtures/planilhas.py`); as reais ficam só em `input/` e têm um teste local que confere as contagens da spec | Nenhum dado do IST no repositório |
 
 ## Perguntas em aberto para o IST
 
