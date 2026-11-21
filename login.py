@@ -1,0 +1,186 @@
+"""UC01 · Login, sessão e autorização. Módulo importado pelo main.py e pelas páginas (não é página).
+
+Regras em docs/05-seguranca.md:
+- cliente Supabase por sessão em st.session_state["_sb"], com a chave publishable;
+- identidade em st.session_state["_auth"] (nenhum widget usa key começando com "_");
+- expira com 30 min sem uso ou 10 h desde o login;
+- força bruta: login_bloqueado / registrar_falha_login / registrar_login_sucesso, mensagem única.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
+
+import streamlit as st
+from supabase import AuthApiError, Client, create_client
+
+from erros import MSG_SEM_PERMISSAO, registrar_acesso_negado, tratar_erro
+
+log = logging.getLogger("ist")
+
+INATIVIDADE_MAXIMA = timedelta(minutes=30)
+DURACAO_MAXIMA = timedelta(hours=10)
+MSG_LOGIN_INVALIDO = "E-mail ou senha inválidos. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
+MSG_SEM_ACESSO = "Sua conta não tem acesso ao sistema. Procure o Gerente técnico."
+
+
+# ---------------------------------------------------------------------------
+# Regras puras (testadas em tests/test_login.py)
+# ---------------------------------------------------------------------------
+def motivo_expiracao(login_em: datetime, ultimo_acesso: datetime, agora: datetime) -> str | None:
+    """'inatividade', 'duracao' ou None se a sessão ainda vale."""
+    if agora - login_em > DURACAO_MAXIMA:
+        return "duracao"
+    if agora - ultimo_acesso > INATIVIDADE_MAXIMA:
+        return "inatividade"
+    return None
+
+
+def permissoes_da_resposta(dados: object) -> frozenset[str]:
+    """minhas_permissoes() devolve setof text; o PostgREST pode mandar ['a'] ou [{'minhas_permissoes': 'a'}]."""
+    if not isinstance(dados, list):
+        return frozenset()
+    codigos = (next(iter(d.values()), None) if isinstance(d, dict) else d for d in dados)
+    return frozenset(c for c in codigos if isinstance(c, str))
+
+
+# ---------------------------------------------------------------------------
+# Sessão
+# ---------------------------------------------------------------------------
+def _novo_cliente() -> Client:
+    cfg = st.secrets["supabase"]
+    return create_client(cfg["url"], cfg["publishable_key"])
+
+
+def cliente() -> Client:
+    """Cliente Supabase desta sessão (nunca compartilhado entre usuários)."""
+    if "_sb" not in st.session_state:
+        st.session_state["_sb"] = _novo_cliente()
+    return st.session_state["_sb"]
+
+
+def usuario_logado() -> dict[str, Any] | None:
+    return st.session_state.get("_auth")
+
+
+def tem_permissao(codigo: str) -> bool:
+    auth = usuario_logado()
+    return auth is not None and codigo in auth["permissoes"]
+
+
+def exigir_permissao(codigo: str) -> None:
+    """Primeira linha de toda página e de toda função que grava. Para a execução se não houver permissão."""
+    auth = usuario_logado()
+    if auth is None:
+        st.warning("Sua sessão terminou. Entre novamente.")
+        st.stop()
+        return
+    if codigo not in auth["permissoes"]:
+        log.warning("acesso negado permissao=%s usuario=%s", codigo, auth["id"])
+        registrar_acesso_negado("permissao", codigo)
+        st.error(MSG_SEM_PERMISSAO)
+        st.stop()
+
+
+def verificar_sessao() -> None:
+    """Chamado no topo de cada rerun (main.py). Encerra a sessão expirada; senão, renova o último acesso."""
+    auth = usuario_logado()
+    if auth is None:
+        return
+    agora = datetime.now(UTC)
+    motivo = motivo_expiracao(auth["login_em"], auth["ultimo_acesso"], agora)
+    if motivo is None:
+        auth["ultimo_acesso"] = agora
+        return
+    log.info("sessao expirada motivo=%s usuario=%s", motivo, auth["id"])
+    _encerrar()
+    st.session_state["aviso_login"] = (
+        "Sessão encerrada após 30 minutos sem uso." if motivo == "inatividade" else "Sessão encerrada após 10 horas."
+    )
+
+
+# ---------------------------------------------------------------------------
+# Login e logout
+# ---------------------------------------------------------------------------
+def entrar(email: str, senha: str) -> str | None:
+    """Tenta o login. Devolve a mensagem de erro para a tela, ou None se deu certo."""
+    email = email.strip()
+    if not email or not senha:
+        return MSG_LOGIN_INVALIDO
+    sb = cliente()
+    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
+        log.info("login bloqueado por excesso de tentativas")
+        return MSG_LOGIN_INVALIDO
+    try:
+        resposta = sb.auth.sign_in_with_password({"email": email, "password": senha})
+    except AuthApiError:
+        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
+        return MSG_LOGIN_INVALIDO
+
+    if resposta.user is None:  # pragma: no cover - o Supabase levanta AuthApiError antes
+        return MSG_LOGIN_INVALIDO
+    id_usuario = resposta.user.id
+    sb.rpc("registrar_login_sucesso").execute()
+    permissoes = permissoes_da_resposta(sb.rpc("minhas_permissoes").execute().data)
+    linhas = sb.table("usuario").select("nome, cargo(nome, nivel)").eq("id_usuario", id_usuario).execute().data
+    perfil = cast(list[dict[str, Any]], linhas)
+    if not permissoes or not perfil:  # sem linha em usuario, ou inativo
+        log.warning("login sem acesso usuario=%s", id_usuario)
+        sb.auth.sign_out()
+        st.session_state.pop("_sb", None)
+        return MSG_SEM_ACESSO
+
+    agora = datetime.now(UTC)
+    st.session_state["_auth"] = {
+        "id": id_usuario,
+        "nome": perfil[0]["nome"],
+        "cargo": perfil[0]["cargo"]["nome"],
+        "nivel": perfil[0]["cargo"]["nivel"],
+        "permissoes": permissoes,
+        "login_em": agora,
+        "ultimo_acesso": agora,
+    }
+    log.info("login usuario=%s", id_usuario)
+    return None
+
+
+def _encerrar() -> None:
+    """Sai do Supabase e limpa a sessão do Streamlit (sem rerun)."""
+    sb = st.session_state.get("_sb")
+    auth = usuario_logado()
+    if sb is not None and auth is not None:
+        try:
+            sb.rpc("registrar_evento", {"p_acao": "LOGOUT", "p_entidade": "usuario"}).execute()
+            sb.auth.sign_out()
+        except Exception:
+            log.exception("falha no logout usuario=%s", auth["id"])
+    st.session_state.clear()
+
+
+def sair() -> None:
+    _encerrar()
+    st.rerun()
+
+
+def tela_login() -> None:
+    """Página única de quem não está logado."""
+    st.title("Motor de Conformidade IST Blumenau")
+    if aviso := st.session_state.pop("aviso_login", None):
+        st.info(aviso)
+    with st.form("form_login", clear_on_submit=True):
+        email = st.text_input("E-mail", autocomplete="username")
+        senha = st.text_input("Senha", type="password", autocomplete="current-password")
+        enviado = st.form_submit_button("Entrar", type="primary")
+    if not enviado:
+        return
+    try:
+        erro = entrar(email, senha)
+    except Exception as e:
+        tratar_erro(e, "login")
+        return
+    if erro:
+        st.error(erro)
+    else:
+        st.rerun()

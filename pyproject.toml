@@ -26,6 +26,9 @@ target-version = "py311"
 select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S101"]   # assert nos testes
 
+[tool.ruff.lint.isort]
+known-third-party = ["supabase"]   # a pasta supabase/ (migrations) não é o pacote Python
+
 [dependency-groups]
 dev = [
     "pip-audit>=2.10.1",
