@@ -306,6 +306,38 @@ select pg_temp.deve_falhar('usuário inativo não grava lote',
   $q$select public.gravar_lote((select j from lote_json where nome = 'novo'))$q$);
 reset role;
 
+-- ---------------- revisar_ensaio (UC10, migration 0010) ----------------
+select pg_temp.verifica('pendência ensaio_desconhecido guarda o ensaio',
+  (select count(*) from public.pendencia_importacao p join public.ensaio e using (id_ensaio)
+   where p.tipo = 'ensaio_desconhecido' and e.codigo_ensaio = '77701') >= 1);
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('técnico não revisa ensaio',
+  $q$select public.revisar_ensaio((select id_ensaio from public.ensaio where codigo_ensaio = '77701'),
+     '{"categoria": "analitico", "avalia_conformidade": true, "situacao_cadastro": "ativo"}')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('revisão como pendente não fecha pendência',
+  public.revisar_ensaio((select id_ensaio from public.ensaio where codigo_ensaio = '77701'),
+    '{"analito": "teste", "categoria": "analitico", "avalia_conformidade": false, "situacao_cadastro": "pendente_revisao"}') = 0);
+select pg_temp.verifica('coordenador revisa ensaio e fecha as pendências dele',
+  public.revisar_ensaio((select id_ensaio from public.ensaio where codigo_ensaio = '77701'),
+    $j${"descricao": "Ensaio revisado", "analito": "teste", "categoria": "analitico", "avalia_conformidade": true,
+        "id_unidade": null, "situacao_cadastro": "ativo"}$j$) >= 1);
+select pg_temp.verifica('revisão fecha só ensaio_desconhecido; valor não reconhecido continua aberto',
+  not exists (select 1 from public.pendencia_importacao p join public.ensaio e using (id_ensaio)
+                  where e.codigo_ensaio = '77701' and p.tipo = 'ensaio_desconhecido' and not p.resolvida)
+  and exists (select 1 from public.pendencia_importacao p join public.ensaio e using (id_ensaio)
+              where e.codigo_ensaio = '77701' and p.tipo = 'valor_nao_reconhecido' and not p.resolvida));
+select pg_temp.verifica('cadastro do ensaio atualizado',
+  (select (descricao, analito, avalia_conformidade, situacao_cadastro) = ('Ensaio revisado', 'teste', true, 'ativo')
+   from public.ensaio where codigo_ensaio = '77701'));
+select pg_temp.deve_falhar('não avalia conformidade de ensaio não analítico',
+  $q$select public.revisar_ensaio((select id_ensaio from public.ensaio where codigo_ensaio = '8437'),
+     '{"categoria": "metadado_campo", "avalia_conformidade": true, "situacao_cadastro": "ativo"}')$q$);
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace

@@ -15,12 +15,14 @@ class ErroNegocio(Exception):
 
 
 def executar(consulta: Any) -> Any:
-    """Executa e converte erro de regra (P0001, escrito por nós em SQL) em ErroNegocio; o resto propaga."""
+    """Executa e converte erro de regra (P0001, escrito por nós em SQL) e duplicidade em ErroNegocio."""
     try:
         return consulta.execute()
     except APIError as e:
         if e.code == "P0001" and e.message:
             raise ErroNegocio(e.message) from e
+        if e.code == "23505":  # unique_violation: a mensagem do Postgres traz o valor; não repassar
+            raise ErroNegocio("Já existe um cadastro com esse valor.") from e
         raise
 
 

@@ -84,3 +84,9 @@ def test_pagina_pendencias_barra_quem_nao_tem_permissao():
     at = _pagina("pages/pendencias.py", _auth({"amostra.ver"}))
     assert not at.title
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_catalogo_barra_o_tecnico():
+    at = _pagina("pages/catalogo.py", _auth({"amostra.ver", "lote.importar"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."
