@@ -28,6 +28,8 @@ PAGINAS: list[Pagina] = [
     Pagina("pages/clientes.py", "Clientes e pontos", ":material/location_on:", "cadastro.cliente_ponto", "Cadastros"),
     Pagina("pages/catalogo.py", "Catálogo técnico", ":material/science:", "cadastro.catalogo", "Cadastros"),
     Pagina("pages/regulatorio.py", "Legislações e critérios", ":material/gavel:", "regulatorio.editar", "Cadastros"),
+    Pagina("pages/usuarios.py", "Usuários e cargos", ":material/group:", "usuario.gerenciar", "Administração"),
+    Pagina("pages/senha.py", "Alterar minha senha", ":material/key:", "amostra.ver", "Conta"),
 ]
 
 

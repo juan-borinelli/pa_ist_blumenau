@@ -165,3 +165,38 @@ def pendencias_de_coordenada(
             }
         )
     return pendencias
+
+
+@dataclass(frozen=True)
+class Usuario:
+    """UC13 · Linha de `usuario` (o e-mail e a senha ficam só no Supabase Auth)."""
+
+    nome: str
+    id_cargo: int
+    matricula: str | None = None
+    registro_profissional: str | None = None
+    funcao: str | None = None
+
+    def erros(self) -> list[str]:
+        erros = []
+        if not 2 <= len(self.nome.strip()) <= 150:
+            erros.append("Nome deve ter de 2 a 150 caracteres.")
+        if self.id_cargo not in (1, 2, 3):
+            erros.append("Cargo inválido.")
+        for rotulo, valor, limite in (
+            ("Matrícula", self.matricula, 30),
+            ("Registro profissional", self.registro_profissional, 30),
+            ("Função", self.funcao, 80),
+        ):
+            if valor and len(valor.strip()) > limite:
+                erros.append(f"{rotulo} com mais de {limite} caracteres.")
+        return erros
+
+    def para_banco(self) -> dict[str, object]:
+        return {
+            "nome": self.nome.strip(),
+            "id_cargo": self.id_cargo,
+            "matricula": (self.matricula or "").strip() or None,
+            "registro_profissional": (self.registro_profissional or "").strip() or None,
+            "funcao": (self.funcao or "").strip() or None,
+        }

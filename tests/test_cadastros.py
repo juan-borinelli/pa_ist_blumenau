@@ -121,3 +121,32 @@ def test_ponto_sem_coordenada_sugere_preencher():
 def test_fora_de_santa_catarina_e_texto_que_nao_e_coordenada():
     [p] = pendencias_de_coordenada([coleta("-23.55,-46.63"), coleta("S")], PONTO, 100, "ETE")
     assert p["mensagem"].endswith("fora de Santa Catarina")
+
+
+def test_usuario_valido_normaliza():
+    from pipeline.cadastros import Usuario
+
+    u = Usuario(" Maria Teste ", 2, " 123 ", "", " Analista ")
+    assert u.erros() == []
+    assert u.para_banco() == {
+        "nome": "Maria Teste",
+        "id_cargo": 2,
+        "matricula": "123",
+        "registro_profissional": None,
+        "funcao": "Analista",
+    }
+
+
+@pytest.mark.parametrize(
+    ("kw", "erro"),
+    [
+        ({"nome": "M"}, "Nome"),
+        ({"id_cargo": 4}, "Cargo inválido"),
+        ({"matricula": "x" * 31}, "Matrícula"),
+        ({"funcao": "x" * 81}, "Função"),
+    ],
+)
+def test_usuario_com_erro(kw, erro):
+    from pipeline.cadastros import Usuario
+
+    assert any(erro in e for e in Usuario(**({"nome": "Maria", "id_cargo": 1} | kw)).erros())

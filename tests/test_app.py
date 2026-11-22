@@ -167,3 +167,40 @@ def test_pagina_regulatorio_vmp_invalido_mostra_motivo(monkeypatch):
     next(t for t in at.text_input if t.key == "novo_vmp").input("N.A").run()
     assert not at.exception, at.exception
     assert any("não tem limite" in e.value for e in at.error)
+
+
+def _repo_usuarios_falso(monkeypatch, auth_id):
+    import login
+    from repositorio import usuarios as repo
+
+    pessoas = [
+        {"id_usuario": auth_id, "nome": "Pessoa Teste", "matricula": None, "registro_profissional": None,
+         "funcao": None, "id_cargo": 3, "ativo": True, "criado_em": "2026-11-21T10:00:00+00:00",
+         "email": "eu@exemplo.invalid", "ultimo_login": "2026-11-21T12:00:00+00:00"},
+    ]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "usuarios", lambda sb: pessoas)
+    monkeypatch.setattr(
+        repo, "cargos", lambda sb: [{"id_cargo": i, "nome": f"Cargo {i}", "nivel": i} for i in (1, 2, 3)]
+    )
+    monkeypatch.setattr(
+        repo,
+        "contas_sem_cadastro",
+        lambda sb: [{"id": "x", "email": "novo@exemplo.invalid", "criado_em": "2026-11-21T09:00:00+00:00",
+                     "confirmado": False}],
+    )  # fmt: skip
+
+
+def test_pagina_usuarios_mostra_conta_aguardando_e_lista(monkeypatch):
+    auth = _auth({"amostra.ver", "usuario.gerenciar"}, nivel=3)
+    _repo_usuarios_falso(monkeypatch, auth["id"])
+    at = _pagina("pages/usuarios.py", auth)
+    assert not at.exception, at.exception
+    assert any("Contas aguardando cadastro (1)" in s.value for s in at.subheader)
+    assert any("novo@exemplo.invalid" in m.value for m in at.markdown)
+
+
+def test_pagina_usuarios_barra_o_coordenador():
+    at = _pagina("pages/usuarios.py", _auth({"amostra.ver", "lote.liberar", "cadastro.catalogo"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."

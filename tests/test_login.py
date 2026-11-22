@@ -57,3 +57,23 @@ def test_sem_permissao_nao_ve_nada():
 def test_gerente_ve_tudo_por_secao():
     grupos = paginas_permitidas(frozenset({"amostra.ver", "lote.liberar", "usuario.gerenciar"}), PAGS)
     assert list(grupos) == ["Geral", "Conferência", "Administração"]
+
+
+@pytest.mark.parametrize(
+    ("atual", "nova", "confirmacao", "erro"),
+    [
+        ("velha-senha-1", "curta", "curta", "pelo menos 10"),
+        ("mesma-senha-123", "mesma-senha-123", "mesma-senha-123", "diferente da atual"),
+        ("velha-senha-1", "nova-senha-123", "nova-senha-124", "confirmação"),
+    ],
+)
+def test_erros_nova_senha(atual, nova, confirmacao, erro):
+    from login import erros_nova_senha
+
+    assert any(erro in e for e in erros_nova_senha(atual, nova, confirmacao))
+
+
+def test_nova_senha_valida():
+    from login import erros_nova_senha
+
+    assert erros_nova_senha("velha-senha-1", "nova-senha-123", "nova-senha-123") == []

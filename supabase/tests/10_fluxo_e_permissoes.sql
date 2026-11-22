@@ -401,6 +401,37 @@ select pg_temp.verifica('conversão é aprovada por quem está logado (não se f
    where u.sigla = 'ng/L') = '00000000-0000-0000-0000-000000000003');
 reset role;
 
+-- ---------------- contas (UC13, migration 0014) ----------------
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000009', 'convidado@ist.invalid');
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('coordenador não lista contas do Auth',
+  $q$select * from public.contas_sem_cadastro()$q$);
+select pg_temp.deve_falhar('coordenador não lê e-mails dos usuários',
+  $q$select * from public.emails_dos_usuarios()$q$);
+select pg_temp.deve_falhar('coordenador não cadastra usuário',
+  $q$insert into public.usuario (id_usuario, nome, id_cargo) values ('00000000-0000-0000-0000-000000000009', 'Novo', 1)$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+select pg_temp.verifica('gerente vê só a conta convidada sem cadastro',
+  (select array_agg(email) from public.contas_sem_cadastro()) = array['convidado@ist.invalid']);
+insert into public.usuario (id_usuario, nome, id_cargo) values ('00000000-0000-0000-0000-000000000009', 'Novo Técnico', 1);
+select pg_temp.verifica('depois do cadastro a conta sai da lista e o e-mail aparece para o gerente',
+  not exists (select 1 from public.contas_sem_cadastro())
+  and (select email from public.emails_dos_usuarios() where id_usuario = '00000000-0000-0000-0000-000000000009')
+      = 'convidado@ist.invalid');
+update public.usuario set id_cargo = 2, ativo = false where id_usuario = '00000000-0000-0000-0000-000000000009';
+select pg_temp.verifica('gerente muda cargo e desativa outro usuário',
+  (select (id_cargo, ativo) = (2::smallint, false) from public.usuario
+   where id_usuario = '00000000-0000-0000-0000-000000000009'));
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000009');
+set role authenticated;
+select pg_temp.verifica('usuário desativado fica sem permissões',
+  (select count(*) from public.minhas_permissoes()) = 0);
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace

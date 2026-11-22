@@ -46,6 +46,20 @@ def permissoes_da_resposta(dados: object) -> frozenset[str]:
     return frozenset(c for c in codigos if isinstance(c, str))
 
 
+TAMANHO_MINIMO_SENHA = 10
+
+
+def erros_nova_senha(atual: str, nova: str, confirmacao: str) -> list[str]:
+    erros = []
+    if len(nova) < TAMANHO_MINIMO_SENHA:
+        erros.append(f"A nova senha precisa ter pelo menos {TAMANHO_MINIMO_SENHA} caracteres.")
+    if nova == atual:
+        erros.append("A nova senha precisa ser diferente da atual.")
+    if nova != confirmacao:
+        erros.append("A confirmação não confere com a nova senha.")
+    return erros
+
+
 # ---------------------------------------------------------------------------
 # Sessão
 # ---------------------------------------------------------------------------
@@ -143,6 +157,33 @@ def entrar(email: str, senha: str) -> str | None:
         "ultimo_acesso": agora,
     }
     log.info("login usuario=%s", id_usuario)
+    return None
+
+
+def alterar_senha(atual: str, nova: str, confirmacao: str) -> str | None:
+    """Confere a senha atual (conta como tentativa de login) e troca. Devolve a mensagem de erro ou None."""
+    if erros := erros_nova_senha(atual, nova, confirmacao):
+        return " ".join(erros)
+    auth = usuario_logado()
+    sb = cliente()
+    usuario = sb.auth.get_user()
+    email = usuario.user.email if usuario and usuario.user else None
+    if auth is None or not email:
+        return "Sua sessão terminou. Entre novamente."
+    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
+        return MSG_LOGIN_INVALIDO
+    try:
+        sb.auth.sign_in_with_password({"email": email, "password": atual})
+    except AuthApiError:
+        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
+        log.warning("senha atual incorreta na troca de senha usuario=%s", auth["id"])
+        return "Senha atual incorreta. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
+    try:
+        sb.auth.update_user({"password": nova})
+    except AuthApiError as e:
+        log.warning("troca de senha recusada pelo Supabase usuario=%s codigo=%s", auth["id"], getattr(e, "code", ""))
+        return "O Supabase recusou a nova senha. Use uma senha mais longa, com letras e números."
+    log.info("senha alterada usuario=%s", auth["id"])
     return None
 
 
