@@ -298,3 +298,30 @@ def test_pagina_aprovacao_renderiza(monkeypatch):
 def test_pagina_aprovacao_barra_o_coordenador():
     at = _pagina("pages/aprovacao.py", _auth({"amostra.ver", "relatorio.conferir", "lote.liberar"}, nivel=2))
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_exportar_lista_e_gera(monkeypatch):
+    import login
+    from repositorio import exportacao as repo
+
+    aprovado = {
+        "id_relatorio": 7, "parecer_conclusivo": "favoravel", "aprovado_em": "2026-11-22T01:00:00+00:00",
+        "amostra": {"codigo_interno": "70002", "codigo_externo": None, "data_hora_coleta": "2026-03-05T12:00:00+00:00",
+                    "ponto_coleta": {"nome_ponto": "Saída da ETE", "cliente": {"nome_reduzido": "Têxtil"}}},
+    }  # fmt: skip
+    pedidos = []
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "aprovados", lambda sb, i, f: [aprovado])
+    monkeypatch.setattr(repo, "exportar", lambda sb, ids: pedidos.append(ids) or b"PK")
+    at = _pagina("pages/exportar.py", _auth({"amostra.ver", "relatorio.exportar"}, nivel=2))
+    assert not at.exception, at.exception
+    assert at.dataframe[0].value.iloc[0]["Amostra"] == "70002"
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    assert pedidos == [[7]]  # sem seleção, exporta os do período
+    assert any("registrada na auditoria" in s.value for s in at.success)
+
+
+def test_pagina_exportar_barra_o_tecnico():
+    at = _pagina("pages/exportar.py", _auth({"amostra.ver", "lote.importar"}))
+    assert at.error[0].value == "Você não tem permissão para esta ação."
