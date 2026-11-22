@@ -23,6 +23,11 @@ def executar(consulta: Any) -> Any:
             raise ErroNegocio(e.message) from e
         if e.code == "23505":  # unique_violation: a mensagem do Postgres traz o valor; não repassar
             raise ErroNegocio("Já existe um cadastro com esse valor.") from e
+        if e.code == "23P01":  # exclusion_violation: critério com vigência sobreposta (0003)
+            raise ErroNegocio(
+                "Já existe critério ativo para esta legislação, classe, ensaio, matriz e origem nesse período. "
+                "Use 'Nova versão' ou encerre a vigência do atual."
+            ) from e
         raise
 
 

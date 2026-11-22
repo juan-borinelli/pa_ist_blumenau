@@ -39,6 +39,10 @@
 | 21/11/2026 | Coordenada lançada como resultado não fica no resultado: grava-se `(coordenada)`; o valor fica em `amostra.coordenada_coleta` só até o vínculo e, se divergir, na pendência (limpa em 30 dias). Exceção à regra "valor original sempre guardado" | LGPD: minimização (spec do problema 3) |
 | 21/11/2026 | Legislações padrão do ponto trocadas de uma vez por `definir_legislacoes_ponto` (até 3) | Atomicidade |
 | 21/11/2026 | UC13 no MVP: o Gerente convida pelo painel do Supabase; o app só define cargo e ativa/desativa. Convite pelo app (Edge Function com a chave secret) fica como evolução | A chave secret não pode entrar no app |
+| 21/11/2026 | Critério nasce do VMP digitado (interpretado por `pipeline/vmp.py`); `N.A`, `PA` e texto não reconhecido não viram critério; unidade escrita no VMP tem de bater com a escolhida | Um interpretador só; nada é adivinhado |
+| 21/11/2026 | Mudança de limite só por "Nova versão" (`nova_versao_criterio`: encerra na véspera e cria outro); não há edição de critério pela tela | Critério já usado não muda (regra do banco) e o histórico fica legível |
+| 21/11/2026 | `limite_conflitante` no UC12 é aviso com confirmação explícita, não pendência | `pendencia_importacao` exige lote; o cadastro não tem lote |
+| 21/11/2026 | Conversão de unidade: o banco grava como aprovador quem está logado (trigger) | Não se forja aprovador |
 
 ## Perguntas em aberto para o IST
 

@@ -96,3 +96,74 @@ def test_pagina_clientes_barra_o_tecnico():
     at = _pagina("pages/clientes.py", _auth({"amostra.ver", "lote.importar"}))
     assert not at.title
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_regulatorio_barra_o_coordenador():
+    at = _pagina("pages/regulatorio.py", _auth({"amostra.ver", "lote.importar", "cadastro.catalogo", "lote.liberar"}))
+    assert not at.title
+    assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def _repo_regulatorio_falso(monkeypatch):
+    """Dados fictícios em memória no lugar do Supabase (AppTest roda no mesmo processo)."""
+    import login
+    from pipeline.unidades import CatalogoUnidades, chave_unidade
+    from repositorio import regulatorio as repo
+
+    leg = {
+        "id_legislacao": 1, "nome_legislacao": "CONAMA 430/2011", "numero_legislacao": "430", "descricao": None,
+        "id_orgao": 1, "data_inicio_vigencia": "2011-05-16", "data_fim_vigencia": None, "ativo": True,
+        "classe_legislacao": [{"id_classe": 5, "nome_classe": "Classe 2", "descricao": None, "ativo": True}],
+    }  # fmt: skip
+    crit = {
+        "id_criterio": 9, "id_legislacao": 1, "id_classe": None, "id_ensaio": 10, "id_matriz": None, "id_origem": None,
+        "id_unidade": 1, "tipo_limite": "maximo", "valor_min_permitido": None, "min_estrito": False,
+        "valor_max_permitido": 5.0, "max_estrito": False, "valor_qualitativo": None, "texto_vmp": "até 5,0",
+        "vigencia_inicio": "2011-05-16", "vigencia_fim": None, "ativo": True,
+    }  # fmt: skip
+    ensaios = [
+        {"id_ensaio": 10, "codigo_ensaio": "239", "descricao": "Zinco", "analito": "zinco", "id_unidade": 1,
+         "avalia_conformidade": True},
+        {"id_ensaio": 11, "codigo_ensaio": "240", "descricao": "Zinco total", "analito": "zinco", "id_unidade": 1,
+         "avalia_conformidade": True},
+    ]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "orgaos", lambda sb: [{"id_orgao": 1, "sigla": "CONAMA", "nome": None}])
+    monkeypatch.setattr(repo, "legislacoes", lambda sb: [leg])
+    monkeypatch.setattr(repo, "criterios", lambda sb: [crit])
+    monkeypatch.setattr(repo, "ensaios", lambda sb: ensaios)
+    monkeypatch.setattr(
+        repo,
+        "unidades",
+        lambda sb: ([{"id_unidade": 1, "sigla": "mg/L"}], CatalogoUnidades(apelidos={chave_unidade("mg/L"): 1})),
+    )
+    monkeypatch.setattr(repo, "matrizes_e_origens", lambda sb: ([], []))
+    monkeypatch.setattr(repo, "conversoes", lambda sb: [])
+
+
+GERENTE = {"amostra.ver", "lote.importar", "lote.liberar", "cadastro.catalogo", "regulatorio.editar"}
+
+
+def test_pagina_regulatorio_renderiza_e_interpreta_o_vmp(monkeypatch):
+    _repo_regulatorio_falso(monkeypatch)
+    at = _pagina("pages/regulatorio.py", _auth(GERENTE, nivel=3))
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Legislações e critérios"
+    novo_ensaio = next(s for s in at.selectbox if s.key == "novo_ensaio")
+    novo_ensaio.select(11).run()
+    assert not at.exception, at.exception
+    next(t for t in at.text_input if t.key == "novo_vmp").input("até 2,0 mg/L").run()
+    assert not at.exception, at.exception
+    assert any("máximo v ≤ 2,0" in i.value for i in at.info)
+    assert any("Limite conflitante" in w.value for w in at.warning)  # zinco 240 × zinco 239 (até 5,0)
+    botao = next(b for b in at.button if b.label == "Cadastrar critério")
+    assert botao.disabled  # exige confirmar o conflito
+
+
+def test_pagina_regulatorio_vmp_invalido_mostra_motivo(monkeypatch):
+    _repo_regulatorio_falso(monkeypatch)
+    at = _pagina("pages/regulatorio.py", _auth(GERENTE, nivel=3))
+    next(s for s in at.selectbox if s.key == "novo_ensaio").select(11).run()
+    next(t for t in at.text_input if t.key == "novo_vmp").input("N.A").run()
+    assert not at.exception, at.exception
+    assert any("não tem limite" in e.value for e in at.error)

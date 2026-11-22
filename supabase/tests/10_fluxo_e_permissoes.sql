@@ -370,6 +370,37 @@ select pg_temp.verifica('lista vazia limpa as legislações do ponto',
   public.definir_legislacoes_ponto((select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01'), '[]') = 0);
 reset role;
 
+-- ---------------- nova_versao_criterio e conversão (UC12, migration 0013) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('coordenador não cria versão de critério',
+  $q$select public.nova_versao_criterio(1, '{"vigencia_inicio": "2030-01-01"}')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+create temp table v_crit as
+  select c.id_criterio from public.criterio_regulatorio c join public.ensaio e using (id_ensaio)
+  where e.codigo_ensaio = 'DEMO-OLM' and c.ativo and c.vigencia_fim is null;
+select pg_temp.deve_falhar('nova versão não pode começar antes da atual',
+  $q$select public.nova_versao_criterio((select id_criterio from v_crit), '{"vigencia_inicio": "2000-01-01",
+     "id_unidade": 1, "tipo_limite": "maximo", "valor_max_permitido": "4", "texto_vmp": "até 4"}')$q$);
+select pg_temp.verifica('gerente cria nova versão do critério',
+  public.nova_versao_criterio((select id_criterio from v_crit),
+    jsonb_build_object('vigencia_inicio', '2030-01-01', 'id_unidade',
+      (select id_unidade from public.criterio_regulatorio where id_criterio = (select id_criterio from v_crit)),
+      'tipo_limite', 'maximo', 'valor_max_permitido', '4.0', 'texto_vmp', 'até 4,0 mg/L')) > 0);
+select pg_temp.verifica('versão anterior termina na véspera e a nova herda a combinação',
+  (select vigencia_fim = '2029-12-31' from public.criterio_regulatorio where id_criterio = (select id_criterio from v_crit))
+  and (select count(*) from public.criterio_regulatorio c join public.ensaio e using (id_ensaio)
+       where e.codigo_ensaio = 'DEMO-OLM' and c.vigencia_inicio = '2030-01-01' and c.valor_max_permitido = 4.0) = 1);
+insert into public.conversao_unidade (id_unidade_origem, id_unidade_destino, fator, aprovado_por)
+select (select id_unidade from public.unidade_medida where sigla = 'ng/L'), (select id_unidade from public.unidade_medida where sigla = 'mg/L'),
+       0.000001, '00000000-0000-0000-0000-000000000001';
+select pg_temp.verifica('conversão é aprovada por quem está logado (não se forja aprovador)',
+  (select aprovado_por from public.conversao_unidade c join public.unidade_medida u on u.id_unidade = c.id_unidade_origem
+   where u.sigla = 'ng/L') = '00000000-0000-0000-0000-000000000003');
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
