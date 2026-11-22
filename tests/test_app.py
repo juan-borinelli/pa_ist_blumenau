@@ -395,3 +395,31 @@ def test_pagina_historico_desenha_e_mostra_tendencia(monkeypatch):
 def test_pagina_historico_barra_o_tecnico():
     at = _pagina("pages/historico.py", _auth({"amostra.ver", "lote.importar"}))
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_auditoria_lista_e_mostra_antes_e_depois(monkeypatch):
+    import login
+    from repositorio import auditoria as repo
+
+    linhas = [
+        {"id_auditoria": 2, "quando": "2026-11-21T13:00:00+00:00", "id_usuario": None, "acao": "LIMPEZA",
+         "entidade": "sistema", "id_entidade": None, "antes": None, "depois": None,
+         "detalhe": '{"pendencias": 0}'},
+        {"id_auditoria": 1, "quando": "2026-11-21T12:00:00+00:00", "id_usuario": "u1", "acao": "UPDATE",
+         "entidade": "relatorio", "id_entidade": "9", "antes": {"status_relatorio": "em_conferencia"},
+         "depois": {"status_relatorio": "conferido"}, "detalhe": None},
+    ]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "usuarios", lambda sb: {"u1": "Coordenador Teste"})
+    monkeypatch.setattr(repo, "buscar", lambda sb, f: (linhas, True))
+    at = _pagina("pages/auditoria.py", _auth({"amostra.ver", "auditoria.ver"}, nivel=3))
+    assert not at.exception, at.exception
+    tabela = at.dataframe[0].value
+    assert list(tabela["Usuário"]) == ["sistema", "Coordenador Teste"]
+    assert list(tabela["Resumo"]) == ['{"pendencias": 0}', "status_relatorio"]
+    assert "500" in at.warning[0].value
+
+
+def test_pagina_auditoria_barra_o_coordenador():
+    at = _pagina("pages/auditoria.py", _auth({"amostra.ver", "relatorio.conferir"}, nivel=2))
+    assert at.error[0].value == "Você não tem permissão para esta ação."

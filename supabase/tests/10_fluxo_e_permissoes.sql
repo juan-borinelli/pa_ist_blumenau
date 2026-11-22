@@ -519,6 +519,33 @@ select pg_temp.deve_falhar('anon não lê histórico',
   $q$select * from public.historico_ponto_analito(1, 'x', now())$q$);
 reset role;
 
+-- ---------------- auditoria sem coordenada e limpeza (A10, migration 0018) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+create temp table v_coord as
+  select id_amostra, id_lote from public.amostra where status_amostra not in ('aprovada', 'cancelada')
+  order by id_amostra limit 1;
+update public.amostra set coordenada_coleta = '-26.91, -49.07' where id_amostra = (select id_amostra from v_coord);
+update public.amostra set coordenada_coleta = null where id_amostra = (select id_amostra from v_coord);
+insert into public.pendencia_importacao (id_lote, id_amostra, tipo, bloqueante, nivel_resolucao, mensagem, valor_original)
+select id_lote, id_amostra, 'coordenada_divergente', false, 2, 'teste', '-26.91, -49.07' from v_coord;
+update public.pendencia_importacao set resolvida = true, resolucao = 'conferido em campo'
+ where tipo = 'coordenada_divergente' and valor_original = '-26.91, -49.07';
+select pg_temp.verifica('auditoria mascara a coordenada da amostra e da pendência',
+  exists (select 1 from public.auditoria where entidade = 'amostra' and antes ->> 'coordenada_coleta' = '(coordenada)')
+  and exists (select 1 from public.auditoria where entidade = 'pendencia_importacao'
+              and depois ->> 'valor_original' = '(coordenada)')
+  and not exists (select 1 from public.auditoria where (antes::text || coalesce(depois::text, '')) like '%-26.91%'));
+select pg_temp.verifica('pendência comum mantém o valor original na auditoria',
+  public.mascarar_auditoria('pendencia_importacao', '{"tipo": "valor_nao_reconhecido", "valor_original": "abc"}')
+    ->> 'valor_original' = 'abc');
+select pg_temp.verifica('limpeza devolve o resumo',
+  (select public.limpar_dados_temporarios()) ?& array['pendencias', 'coordenadas', 'tentativas_login']);
+select pg_temp.verifica('limpeza registra LIMPEZA na auditoria',
+  exists (select 1 from public.auditoria where acao = 'LIMPEZA' and entidade = 'sistema'));
+set role authenticated;
+select pg_temp.deve_falhar('gerente não executa a limpeza pelo app', 'select public.limpar_dados_temporarios()');
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace

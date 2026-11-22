@@ -16,6 +16,7 @@ Objetivo: funcionários do IST enviam a planilha de resultados exportada do Ultr
 4. `docs/05-seguranca.md` · regras obrigatórias de segurança e LGPD
 5. `docs/06-decisoes.md` · decisões tomadas e perguntas em aberto para o IST
 6. `docs/01-visao-e-escopo.md` · contexto e o que está fora do escopo
+7. `docs/07-producao.md` · checklist para colocar no ar
 
 Se uma tarefa contradiz esses documentos, pare e pergunte. Se uma decisão nova for tomada, registre em `docs/06-decisoes.md`.
 
@@ -31,7 +32,6 @@ login.py                # login, sessão, exigir_permissao() (módulo importado,
 pages/                  # uma página por caso de uso (home.py já existe)
 repositorio/            # acesso ao Supabase (supabase-py com o token do usuário)
 pipeline/               # regras de negócio puras: SEM import streamlit, SEM acesso a banco
-back_pipe.py            # protótipo inicial; será substituído por pipeline/ e pode ser removido
 tests/                  # pytest da pipeline (fixtures ANONIMIZADAS)
 supabase/
   migrations/           # schema versionado; nunca alterar o banco à mão

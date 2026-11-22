@@ -1,0 +1,51 @@
+# Checklist de produção
+
+Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras de `05-seguranca.md` e o que aprendemos no MVP. Marque cada item antes de importar a primeira planilha real.
+
+## 1. Banco (Supabase)
+
+- [ ] **Projeto novo para produção**, na região **São Paulo (sa-east-1)**. O projeto de desenvolvimento está nos EUA e tem dados fictícios: não reaproveitar.
+- [ ] `supabase link` no projeto novo e `supabase db push` (aplica as 18 migrations em ordem).
+- [ ] Rodar `supabase/seed.sql` (cargos, permissões, configuração, regras de correlação) e `supabase/seed_ensaios.sql` (catálogo de ensaios a revisar).
+- [ ] **Não rodar `supabase/seed_demo.sql`.** Se, por exceção, o projeto de desenvolvimento for promovido, apagar antes os dados do seed_demo (clientes, pontos, lotes e amostras fictícios) e os usuários de teste.
+- [ ] Conferir o job de limpeza (A10): `select jobname, schedule, active from cron.job;` deve mostrar `ist-limpeza-diaria`, `0 6 * * *`, ativo. Depois do primeiro dia, a UC14 mostra o evento "limpeza automática".
+- [ ] Painel > **Advisors** (Security e Performance): sem alertas de RLS ou de função exposta. `supabase db lint --remote -s public` sem erros.
+- [ ] Backups: confirmar no plano contratado se há backup diário (e por quantos dias). No plano gratuito o projeto pausa após uma semana sem uso.
+
+## 2. Autenticação
+
+- [ ] Authentication > Sign In / Providers > Email: **cadastro público desligado** ("Allow new users to sign up").
+- [ ] Senha mínima de 10 caracteres (igual à tela "Alterar minha senha"). Se o plano permitir, ligar a proteção contra senhas vazadas.
+- [ ] Criar o primeiro Gerente técnico (Create new user + Auto Confirm, senha provisória) e cadastrá-lo em `usuario` com cargo 3. Os demais entram pela UC13.
+- [ ] Site URL e Redirect URLs com o endereço público do app (pré-requisito do convite por e-mail, que hoje está adiado).
+- [ ] SMTP próprio (o e-mail padrão do Supabase tem limite baixo por hora), quando o convite por e-mail entrar.
+
+## 3. App (Streamlit Community Cloud)
+
+- [ ] Repositório **privado**. Antes de abrir, confirmar com o IST se pode expor nomes de clientes e pontos citados na documentação.
+- [ ] Secrets só com `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. A chave secret/service_role nunca vai para o app.
+- [ ] Python 3.11; `.streamlit/config.toml` versionado (XSRF ligado, `showErrorDetails = "none"`, upload de 10 MB).
+- [ ] Testar login, expiração (30 min parado) e bloqueio após 5 senhas erradas no endereço público.
+- [ ] Logs do Community Cloud: sem e-mail, senha, token ou conteúdo de planilha (só UUID e id de correlação).
+
+## 4. Dados e LGPD
+
+- [ ] Planilhas reais só no projeto de produção (Brasil). Nunca no repositório, em issue ou no projeto de desenvolvimento.
+- [ ] Cadastrar clientes, pontos (com coordenadas) e legislações padrão de cada ponto antes de importar.
+- [ ] Revisar no UC10 os ensaios usados (unidade, analito, "avalia conformidade"); só os revisados entram na avaliação.
+- [ ] Prazo de guarda de registros e laudos definido com o IST (pergunta 11). Hoje a auditoria é permanente e as tentativas de login duram 90 dias.
+
+## 5. Parâmetros que dependem do IST
+
+| Configuração | Valor no MVP | Pergunta |
+| --- | --- | --- |
+| `desvio_k` (alerta de desvio) | 1,2 | 3 |
+| Regras de correlação (`regra_correlacao`) | DBO ≤ DQO e outras do seed | 10 |
+| `coordenada_tolerancia_m` | 100 m | — |
+| Verificação cruzada do VMP da expedição | desligada | 8 |
+
+## 6. Antes de cada versão
+
+- [ ] `uv run pytest` verde, `uv run ruff check` limpo.
+- [ ] `./supabase/tests/rodar_local.sh` verde (testes de RLS e fluxo).
+- [ ] Migration nova aplicada primeiro no desenvolvimento e testada no app.
