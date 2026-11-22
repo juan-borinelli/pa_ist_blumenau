@@ -46,6 +46,9 @@
 | 22/11/2026 | Nenhum parâmetro com critério: parecer "inconclusivo" com texto próprio | "Tudo atende" seria falso quando nada foi avaliado |
 | 22/11/2026 | Encaminhar para aprovação com item inconclusivo ou não avaliável exige marcar "revisei" | A spec diz que esses itens precisam ser vistos |
 | 22/11/2026 | Verificação cruzada do VMP exportado (problema 2) e `criterio_faltante` ficam para depois: a gravação não guarda os VMPs da expedição e falta a legislação de cada coluna (pergunta 8) | Depende do IST |
+| 22/11/2026 | Alerta de desvio (A7) gerado ao avaliar o relatório (liberação e reavaliação); alerta existente não é sobrescrito (ciência preservada). Histórico só com "=" na mesma unidade efetiva (resultado ou ensaio); desvio padrão amostral | O valor de "<LQ" é desconhecido; misturar µg/L e mg/L falsearia a média |
+| 22/11/2026 | Correlação (A8) é aviso na conferência e só aponta violação certa (respeita "<" e ">"); analito da regra normalizado como no UC10 | O seed grava "DBO", o catálogo grava "dbo" |
+| 22/11/2026 | UC08: tendência por regressão linear com 5 ou mais medições; aviso se a reta cruza o menor limite máximo das legislações padrão do ponto em até 90 dias; com unidades misturadas, o gráfico usa a mais frequente e avisa | Esboço alternativo (tendência preditiva) |
 | 21/11/2026 | Critério nasce do VMP digitado (interpretado por `pipeline/vmp.py`); `N.A`, `PA` e texto não reconhecido não viram critério; unidade escrita no VMP tem de bater com a escolhida | Um interpretador só; nada é adivinhado |
 | 21/11/2026 | Mudança de limite só por "Nova versão" (`nova_versao_criterio`: encerra na véspera e cria outro); não há edição de critério pela tela | Critério já usado não muda (regra do banco) e o histórico fica legível |
 | 21/11/2026 | `limite_conflitante` no UC12 é aviso com confirmação explícita, não pendência | `pendencia_importacao` exige lote; o cadastro não tem lote |

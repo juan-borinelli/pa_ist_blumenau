@@ -30,6 +30,7 @@ PAGINAS: list[Pagina] = [
     Pagina("pages/conferencia.py", "Conferência", ":material/fact_check:", "relatorio.conferir", "Conferência"),
     Pagina("pages/aprovacao.py", "Aprovação e parecer", ":material/verified:", "relatorio.aprovar", "Conferência"),
     Pagina("pages/exportar.py", "Exportar relatórios", ":material/download:", "relatorio.exportar", "Conferência"),
+    Pagina("pages/historico.py", "Histórico e tendência", ":material/monitoring:", "historico.analisar", "Conferência"),
     Pagina("pages/clientes.py", "Clientes e pontos", ":material/location_on:", "cadastro.cliente_ponto", "Cadastros"),
     Pagina("pages/catalogo.py", "Catálogo técnico", ":material/science:", "cadastro.catalogo", "Cadastros"),
     Pagina("pages/regulatorio.py", "Legislações e critérios", ":material/gavel:", "regulatorio.editar", "Cadastros"),

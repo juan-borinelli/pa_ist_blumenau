@@ -49,6 +49,11 @@ def valores_validos(historico: Sequence[PontoHistorico], id_unidade: int | None,
     return [p.valor for p in historico if p.operador == "=" and p.id_unidade == id_unidade][:maximo]
 
 
+def pontos_validos_para_grafico(historico: Sequence[PontoHistorico]) -> list[tuple[date, Decimal]]:
+    """Só '=' (o valor de '<LQ' e '>' é desconhecido), da coleta mais antiga para a mais recente."""
+    return sorted((p.data, p.valor) for p in historico if p.operador == "=")
+
+
 def faixa_de_alerta(valores: Sequence[Decimal], k: Decimal) -> tuple[Decimal, Decimal, Decimal] | None:
     """(média, desvio padrão amostral, limite = média + k × dp). None com menos de 2 valores."""
     if len(valores) < 2:

@@ -17,6 +17,7 @@ def dados_falsos():
                 "codigo_interno": "70001", "codigo_externo": None,
                 "data_hora_coleta": "2026-03-05T02:00:00+00:00",  # 23h do dia 4 em São Paulo
                 "data_conclusao": None, "id_origem": None, "origem_amostra": None, "ponto_coleta": None,
+                "id_ponto_coleta": None,
             },
         },
         "legislacoes": [{"ordem": 1, "id_legislacao": 1, "id_classe": None,
@@ -25,13 +26,15 @@ def dados_falsos():
             {"id_resultado": 100, "id_ensaio": 10, "resultado_original": "6.1", "operador_resultado": "=",
              "valor_numerico": 6.1, "valor_texto": None, "id_unidade": None, "status_resultado": "valido",
              "ensaio": {"codigo_ensaio": "239", "descricao": "Zinco total", "descricao_resumida": "Zinco",
-                        "avalia_conformidade": True, "id_unidade": 1, "unidade_medida": {"sigla": "mg/L"}}},
+                        "avalia_conformidade": True, "id_unidade": 1, "analito": "zinco",
+                        "unidade_medida": {"sigla": "mg/L"}}},
             {"id_resultado": 101, "id_ensaio": 11, "resultado_original": "(coordenada)", "operador_resultado": None,
              "valor_numerico": None, "valor_texto": None, "id_unidade": None, "status_resultado": "nao_analitico",
              "ensaio": {"codigo_ensaio": "8438", "descricao": "Coordenadas", "descricao_resumida": None,
-                        "avalia_conformidade": False, "id_unidade": None, "unidade_medida": None}},
+                        "avalia_conformidade": False, "id_unidade": None, "analito": None, "unidade_medida": None}},
         ],
         "avaliacoes": [],
+        "alertas": [],
     }  # fmt: skip
 
 

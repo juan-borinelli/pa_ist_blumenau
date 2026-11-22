@@ -8,8 +8,7 @@ from typing import Any
 
 from supabase import Client
 
-from repositorio import em_blocos
-from repositorio.conferencia import FUSO, dados_do_relatorio
+from repositorio.conferencia import FUSO, alertas_dos_resultados, dados_do_relatorio
 
 LIMITE = 500
 SITUACOES = ("importada", "em_conferencia", "conferida", "aprovada", "cancelada")
@@ -78,15 +77,6 @@ def detalhe(sb: Client, id_amostra: int) -> dict[str, Any]:
             .data
         )
         dados = {"relatorio": None, "legislacoes": [], "resultados": resultados, "avaliacoes": []}
-    ids = [str(r["id_resultado"]) for r in dados["resultados"]]
-    alertas: list[dict[str, Any]] = []
-    for bloco in em_blocos(ids):
-        alertas += (
-            sb.table("alerta_desvio")
-            .select("id_resultado, regra, n_historico, media, desvio_padrao, limite_alerta, valor, status_alerta")
-            .in_("id_resultado", list(bloco))
-            .execute()
-            .data
-        )
-    dados["alertas"] = alertas
+    if "alertas" not in dados:
+        dados["alertas"] = alertas_dos_resultados(sb, [r["id_resultado"] for r in dados["resultados"]])
     return dados

@@ -121,7 +121,8 @@ def dados_do_relatorio(sb: Client, id_relatorio: int) -> dict[str, Any]:
             "recomendacao, sugestao, observacao_devolucao, conferido_por, conferido_em, aprovado_por, aprovado_em, "
             "id_amostra, "
             "amostra(codigo_interno, codigo_externo, data_hora_coleta, data_conclusao, id_origem, "
-            "origem_amostra(id_matriz, descricao), ponto_coleta(nome_ponto, cliente(nome_reduzido, razao_social)))"
+            "id_ponto_coleta, origem_amostra(id_matriz, descricao), "
+            "ponto_coleta(nome_ponto, cliente(nome_reduzido, razao_social)))"
         )
         .eq("id_relatorio", id_relatorio)
         .execute()
@@ -144,7 +145,7 @@ def dados_do_relatorio(sb: Client, id_relatorio: int) -> dict[str, Any]:
             .select(
                 "id_resultado, id_ensaio, resultado_original, operador_resultado, valor_numerico, valor_texto, "
                 "id_unidade, status_resultado, ensaio(codigo_ensaio, descricao, descricao_resumida, "
-                "avalia_conformidade, id_unidade, unidade_medida(sigla))"
+                "avalia_conformidade, id_unidade, analito, unidade_medida(sigla))"
             )
             .eq("id_amostra", rel["id_amostra"])
             .order("id_resultado")
@@ -158,7 +159,30 @@ def dados_do_relatorio(sb: Client, id_relatorio: int) -> dict[str, Any]:
             .order("id_avaliacao")
         )
     )
-    return {"relatorio": rel, "legislacoes": legislacoes, "resultados": resultados, "avaliacoes": avaliacoes}
+    return {
+        "relatorio": rel,
+        "legislacoes": legislacoes,
+        "resultados": resultados,
+        "avaliacoes": avaliacoes,
+        "alertas": alertas_dos_resultados(sb, [r["id_resultado"] for r in resultados]),
+    }
+
+
+def alertas_dos_resultados(sb: Client, ids_resultado: list[int]) -> list[dict[str, Any]]:
+    alertas: list[dict[str, Any]] = []
+    for bloco in em_blocos([str(i) for i in ids_resultado]):
+        alertas += (
+            sb.table("alerta_desvio")
+            .select(
+                "id_alerta, id_resultado, regra, n_historico, media, desvio_padrao, limite_alerta, valor, "
+                "status_alerta, observacao, ciente_em"
+            )
+            .in_("id_resultado", list(bloco))
+            .order("id_alerta")
+            .execute()
+            .data
+        )
+    return alertas
 
 
 def _criterios(sb: Client, ids_legislacao: list[int], ids_ensaio: list[int]) -> list[Criterio]:
@@ -251,8 +275,12 @@ def avaliar(sb: Client, dados: dict[str, Any], hoje: date | None = None) -> Rela
 
 
 def avaliar_e_gravar(sb: Client, id_relatorio: int) -> RelatorioAvaliado:
+    """A5 + A6 numa transação; depois A7 (alertas). Falha nos alertas não desfaz a avaliação (fica no log)."""
+    from repositorio.historico import gravar_alertas  # import tardio: historico não depende deste módulo
+
     exigir_permissao("relatorio.conferir")
-    avaliado = avaliar(sb, dados_do_relatorio(sb, id_relatorio))
+    dados = dados_do_relatorio(sb, id_relatorio)
+    avaliado = avaliar(sb, dados)
     executar(
         sb.rpc(
             "gravar_avaliacoes",
@@ -264,6 +292,10 @@ def avaliar_e_gravar(sb: Client, id_relatorio: int) -> RelatorioAvaliado:
             },
         )
     )
+    try:
+        gravar_alertas(sb, dados)
+    except Exception:
+        log.exception("falha ao gerar alertas de desvio relatorio=%s", id_relatorio)
     return avaliado
 
 

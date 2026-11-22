@@ -105,6 +105,32 @@ def linhas_expedicao() -> list[list[object]]:
     ]
 
 
+def linhas_historico() -> list[list[object]]:
+    """Layout largo com 6 coletas mensais do mesmo ensaio (48 Turbidez): a última sai da faixa de alerta (A7).
+
+    Depois de vincular todas ao mesmo ponto e liberar, a amostra de junho gera alerta de desvio e o UC08 mostra a
+    tendência (6 medições).
+    """
+    valores = [1.0, 1.3, 1.1, 1.2, 1.2, 3.0]
+    return [
+        ["Código Amostra", "Código Amostra Externo", "Data Coleta", "Data Conclusão", "48 - Turbidez"],
+        *[
+            [
+                f"9100{i + 1}/2026",
+                f"9100{i + 1}.BNU.2026",
+                f"10/0{i + 1}/2026 09:00:00",
+                f"15/0{i + 1}/2026 17:00:00",
+                v,
+            ]
+            for i, v in enumerate(valores)
+        ],
+    ]
+
+
+def historico_xlsx() -> bytes:
+    return planilha_xlsx(linhas_historico())
+
+
 def planilha_xlsx(linhas: list[list[object]]) -> bytes:
     wb = Workbook()
     ws = wb.active
@@ -129,4 +155,5 @@ if __name__ == "__main__":
     pasta.mkdir(parents=True, exist_ok=True)
     (pasta / "demo_amostra_resultado.xlsx").write_bytes(amostra_resultado_xlsx())
     (pasta / "demo_expedicao.xlsx").write_bytes(expedicao_xlsx())
+    (pasta / "demo_historico.xlsx").write_bytes(historico_xlsx())
     print(f"Planilhas sintéticas gravadas em {pasta}/")

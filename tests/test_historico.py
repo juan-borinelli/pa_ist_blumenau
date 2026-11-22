@@ -131,3 +131,25 @@ def test_tendencia_decrescente_ou_sem_limite():
 def test_tendencia_exige_5_medicoes_em_dias_diferentes():
     assert tendencia(serie(10, 11, 12, 13), D(15), HOJE) is None
     assert tendencia([(HOJE, D(v)) for v in (1, 2, 3, 4, 5)], D(15), HOJE) is None
+
+
+def test_pontos_para_grafico_so_iguais_em_ordem_de_coleta():
+    from pipeline.historico import pontos_validos_para_grafico
+
+    h = [
+        PontoHistorico(date(2026, 3, 1), "=", D(3), MG),
+        PontoHistorico(date(2026, 1, 1), "<", D(1), MG),
+        PontoHistorico(date(2026, 2, 1), "=", D(2), MG),
+    ]
+    assert pontos_validos_para_grafico(h) == [(date(2026, 2, 1), D(2)), (date(2026, 3, 1), D(3))]
+
+
+def test_planilha_de_historico_alerta_so_em_junho():
+    from tests.fixtures.planilhas import linhas_historico
+
+    valores = [D(str(linha[4])) for linha in linhas_historico()[1:]]
+    alertas = []
+    for i, v in enumerate(valores):
+        anteriores = [PontoHistorico(date(2026, j + 1, 10), "=", valores[j], MG) for j in reversed(range(i))]
+        alertas.append(alerta_desvio("=", v, MG, anteriores, P) is not None)
+    assert alertas == [False, False, False, False, False, True]

@@ -152,3 +152,11 @@ def test_coordenada_vai_para_a_amostra_e_nao_para_o_resultado():
     assert "-26.900000,-49.070000" not in str(corpo["resultados"]) + str(corpo["pendencias"])
     coord = next(r for r in corpo["resultados"] if r["codigo_ensaio"] == "8438")
     assert (coord["resultado_original"], coord["status"]) == ("(coordenada)", "nao_analitico")
+
+
+def test_planilha_de_historico():
+    from tests.fixtures.planilhas import historico_xlsx
+
+    p = preparar_importacao(historico_xlsx(), "h.xlsx", CatalogoImportacao(categorias={"48": "analitico"}))
+    assert len(p.amostras) == 6 and p.contagem_status == {"valido": 6}
+    assert not p.recusadas and not p.avisos

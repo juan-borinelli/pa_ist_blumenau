@@ -228,6 +228,15 @@ def test_pagina_conferencia_renderiza_vereditos(monkeypatch):
     monkeypatch.setattr(repo_cad, "legislacoes", lambda sb: [
         {"id_legislacao": 1, "nome_legislacao": "CONAMA 430/2011", "ativo": True, "classe_legislacao": []}
     ])  # fmt: skip
+    from pipeline.correlacao import Regra
+    from repositorio import historico as repo_hist
+
+    monkeypatch.setattr(repo_hist, "regras_correlacao", lambda sb: [Regra("Zinco", "Zinco total", "teste")])
+    dados["alertas"] = [
+        {"id_alerta": 3, "id_resultado": 100, "regra": "média + 1.2 × dp", "n_historico": 4, "media": 2.0,
+         "desvio_padrao": 0.5, "limite_alerta": 2.6, "valor": 6.1, "status_alerta": "aberto", "observacao": None,
+         "ciente_em": None},
+    ]  # fmt: skip
     at = _pagina("pages/conferencia.py", _auth({"amostra.ver", "relatorio.conferir"}, nivel=2))
     assert not at.exception, at.exception
     tabela = at.dataframe[0].value
@@ -241,6 +250,8 @@ def test_pagina_conferencia_renderiza_vereditos(monkeypatch):
     assert tabela.iloc[0]["Situação · CONAMA 430/2011"] == "NÃO ATENDE"
     assert tabela.iloc[1]["Situação · CONAMA 430/2011"] == "—"  # coordenada não é avaliada
     assert any("exceto para o parâmetro Zinco" in m.value for m in at.markdown)
+    assert any("6,1 acima do limite de alerta 2,6" in w.value for w in at.warning)
+    assert [b.label for b in at.button if b.label == "Registrar ciência"] == ["Registrar ciência"]
 
 
 def test_pagina_liberar_barra_o_tecnico():
@@ -348,3 +359,39 @@ def test_pagina_consulta_para_o_tecnico(monkeypatch):
     at = _pagina("pages/consulta.py", _auth({"amostra.ver", "lote.importar"}))
     assert not at.exception, at.exception
     assert at.dataframe[0].value.iloc[0]["Situação"] == "aprovada"
+
+
+def test_pagina_historico_desenha_e_mostra_tendencia(monkeypatch):
+    import login
+    from pipeline.historico import ParametrosDesvio
+    from repositorio import clientes as repo_cad
+    from repositorio import historico as repo
+
+    linhas = [
+        {"id_resultado": i, "codigo_amostra": f"7000{i}", "data_hora_coleta": f"2026-0{i + 1}-10T12:00:00+00:00",
+         "operador": "=", "valor": 10 + i, "id_unidade": 1, "unidade": "mg/L"}
+        for i in range(6)
+    ][::-1]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(
+        repo_cad, "pontos", lambda sb: [{"id_ponto_coleta": 4, "id_cliente": 1, "nome_ponto": "ETE", "ativo": True}]
+    )
+    monkeypatch.setattr(
+        repo_cad, "clientes", lambda sb: [{"id_cliente": 1, "nome_reduzido": "Têxtil", "razao_social": "T"}]
+    )
+    monkeypatch.setattr(repo, "analitos", lambda sb: ["zinco"])
+    monkeypatch.setattr(repo, "parametros", lambda sb: ParametrosDesvio())
+    monkeypatch.setattr(repo, "historico", lambda sb, *a: linhas)
+    monkeypatch.setattr(repo, "limites_do_analito", lambda sb, p, a: [
+        {"legislacao": "CONAMA 430/2011", "texto_vmp": "até 20", "valor_max_permitido": 20, "valor_min_permitido": None}
+    ])  # fmt: skip
+    at = _pagina("pages/historico.py", _auth({"amostra.ver", "historico.analisar"}, nivel=2))
+    assert not at.exception, at.exception
+    assert len(at.dataframe[0].value) == 6
+    assert any("faixa de alerta" in c.value for c in at.caption)
+    assert any("Tendência" in c.value for c in at.caption) or at.error
+
+
+def test_pagina_historico_barra_o_tecnico():
+    at = _pagina("pages/historico.py", _auth({"amostra.ver", "lote.importar"}))
+    assert at.error[0].value == "Você não tem permissão para esta ação."

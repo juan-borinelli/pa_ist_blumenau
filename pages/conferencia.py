@@ -4,13 +4,17 @@ from login import cliente, exigir_permissao
 
 exigir_permissao("relatorio.conferir")
 
+from decimal import Decimal  # noqa: E402
+
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br  # noqa: E402
+from formatos import data_br, numero_br  # noqa: E402
+from pipeline.correlacao import ResultadoCorrelacao, checar  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import conferencia as repo  # noqa: E402
+from repositorio import historico as repo_hist  # noqa: E402
 from telas import ROTULO_CONCLUSIVO as CONCLUSIVO  # noqa: E402
 from telas import cliente_ponto as _cliente_ponto  # noqa: E402
 from telas import mostrar_vereditos  # noqa: E402
@@ -73,6 +77,7 @@ id_relatorio = st.selectbox(
 try:
     dados = repo.dados_do_relatorio(sb, id_relatorio)
     legislacoes_cad = repo_cad.legislacoes(sb)
+    regras = repo_hist.regras_correlacao(sb)
 except ErroNegocio as e:
     st.error(str(e))
     st.stop()
@@ -140,6 +145,50 @@ elif not dados["avaliacoes"]:
 a_ver = mostrar_vereditos(dados)
 if rel.get("observacao_devolucao"):
     st.warning(f"Devolvido pelo Gerente técnico: {rel['observacao_devolucao']}")
+
+# ---------------- A7 · alertas de desvio ----------------
+codigo_ensaio = {r["id_resultado"]: r["ensaio"]["codigo_ensaio"] for r in dados["resultados"]}
+if dados["alertas"]:
+    st.markdown("**Alertas de desvio histórico**")
+    st.caption("Resultado acima de média + k × desvio padrão do histórico do ponto. Registre a ciência.")
+for alerta in dados["alertas"]:
+    texto = (
+        f"Ensaio {codigo_ensaio.get(alerta['id_resultado'], '')}: {numero_br(Decimal(str(alerta['valor'])))} acima do "
+        f"limite de alerta {numero_br(Decimal(str(alerta['limite_alerta'])))} (média "
+        f"{numero_br(Decimal(str(alerta['media'])))}, {alerta['n_historico']} resultados; {alerta['regra']})"
+    )
+    if alerta["status_alerta"] == "ciente":
+        st.info(f"{texto} · ciente em {data_br(alerta['ciente_em'], com_hora=True)}. {alerta['observacao'] or ''}")
+        continue
+    st.warning(texto)
+    with st.form(f"ciencia_{alerta['id_alerta']}", clear_on_submit=True):
+        obs = st.text_input("Observação (opcional)", max_chars=500)
+        if st.form_submit_button("Registrar ciência"):
+            _executar(
+                lambda a=alerta, o=obs: repo_hist.registrar_ciencia(sb, a["id_alerta"], o),
+                "Ciência do alerta registrada.",
+                "conferencia.ciencia",
+            )
+
+# ---------------- A8 · correlação ----------------
+correlacoes = checar(
+    [
+        ResultadoCorrelacao(
+            r["ensaio"].get("analito"),
+            r["ensaio"]["descricao_resumida"] or r["ensaio"]["descricao"],
+            r["operador_resultado"],
+            None if r["valor_numerico"] is None else Decimal(str(r["valor_numerico"])),
+            r["id_unidade"] or r["ensaio"]["id_unidade"],
+        )
+        for r in dados["resultados"]
+        if r["status_resultado"] == "valido"
+    ],
+    regras,
+)
+if correlacoes:
+    st.markdown("**Correlação entre ensaios** (aviso; não muda a conformidade)")
+    for aviso_corr in correlacoes:
+        st.warning(aviso_corr)
 
 # ---------------- parecer e encaminhamento ----------------
 st.subheader("Parecer sugerido")
