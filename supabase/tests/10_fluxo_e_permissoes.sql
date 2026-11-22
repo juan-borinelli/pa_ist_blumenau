@@ -432,6 +432,52 @@ select pg_temp.verifica('usuário desativado fica sem permissões',
   (select count(*) from public.minhas_permissoes()) = 0);
 reset role;
 
+-- ---------------- gravar_avaliacoes e trocar_legislacoes_relatorio (etapa 7, migration 0015) ----------------
+create temp table v_rel as
+  select r.id_relatorio, a.id_amostra,
+         (select id_resultado from public.resultado_ensaio x where x.id_amostra = a.id_amostra limit 1) as id_resultado,
+         (select id_legislacao from public.legislacao where nome_legislacao = 'CONAMA 430/2011 (recorte da aula)') as id_leg
+  from public.relatorio r join public.amostra a using (id_amostra) where a.codigo_interno = '900003/2026';
+grant select on v_rel to authenticated;
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('técnico não grava avaliação',
+  $q$select public.gravar_avaliacoes((select id_relatorio from v_rel), '[]', 'x', 'favoravel')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('trocar para a mesma lista não muda nada',
+  public.trocar_legislacoes_relatorio((select id_relatorio from v_rel),
+    (select coalesce(jsonb_agg(jsonb_build_object('id_legislacao', id_legislacao, 'id_classe', id_classe) order by ordem), '[]')
+     from public.relatorio_legislacao where id_relatorio = (select id_relatorio from v_rel))) = false);
+select pg_temp.verifica('coordenador troca as legislações do relatório',
+  public.trocar_legislacoes_relatorio((select id_relatorio from v_rel), '[]') = true);
+select pg_temp.verifica('coordenador grava avaliações e parecer de uma vez',
+  public.gravar_avaliacoes((select id_relatorio from v_rel),
+    jsonb_build_array(jsonb_build_object('id_resultado', (select id_resultado from v_rel), 'id_legislacao',
+      (select id_leg from v_rel), 'status', 'sem_criterio', 'versao_pipeline', '0.1.0')),
+    'Texto sugerido', 'inconclusivo') = 1);
+select pg_temp.verifica('regravar substitui (não duplica) e atualiza o parecer',
+  public.gravar_avaliacoes((select id_relatorio from v_rel),
+    jsonb_build_array(jsonb_build_object('id_resultado', (select id_resultado from v_rel), 'id_legislacao',
+      (select id_leg from v_rel), 'status', 'sem_criterio', 'versao_pipeline', '0.1.0')),
+    'Outro texto', 'inconclusivo') = 1);
+select pg_temp.verifica('uma avaliação e o parecer novo',
+  (select count(*) from public.avaliacao_conformidade where id_relatorio = (select id_relatorio from v_rel)) = 1
+  and (select parecer_sugerido from public.relatorio where id_relatorio = (select id_relatorio from v_rel)) = 'Outro texto');
+select pg_temp.deve_falhar('não grava avaliação com resultado de outra amostra',
+  $q$select public.gravar_avaliacoes((select id_relatorio from v_rel),
+     jsonb_build_array(jsonb_build_object('id_resultado',
+       (select min(id_resultado) from public.resultado_ensaio where id_amostra <> (select id_amostra from v_rel)),
+       'id_legislacao', (select id_leg from v_rel), 'status', 'sem_criterio', 'versao_pipeline', '0.1.0')), 'x', 'inconclusivo')$q$);
+select pg_temp.deve_falhar('critério obrigatório fora de sem_criterio (atômico)',
+  $q$select public.gravar_avaliacoes((select id_relatorio from v_rel),
+     jsonb_build_array(jsonb_build_object('id_resultado', (select id_resultado from v_rel), 'id_legislacao',
+       (select id_leg from v_rel), 'status', 'atende', 'versao_pipeline', '0.1.0')), 'x', 'favoravel')$q$);
+select pg_temp.verifica('falha não apagou as avaliações anteriores',
+  (select count(*) from public.avaliacao_conformidade where id_relatorio = (select id_relatorio from v_rel)) = 1);
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
