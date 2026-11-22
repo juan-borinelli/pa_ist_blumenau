@@ -325,3 +325,26 @@ def test_pagina_exportar_lista_e_gera(monkeypatch):
 def test_pagina_exportar_barra_o_tecnico():
     at = _pagina("pages/exportar.py", _auth({"amostra.ver", "lote.importar"}))
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_consulta_para_o_tecnico(monkeypatch):
+    import login
+    from repositorio import clientes as repo_cad
+    from repositorio import consulta as repo
+    from tests.test_repositorio_conferencia import dados_falsos
+
+    amostra = {"id_amostra": 7, "codigo_interno": "70002", "codigo_externo": None, "status_amostra": "aprovada",
+               "data_hora_coleta": "2026-03-05T12:00:00+00:00", "id_lote": 3,
+               "ponto_coleta": {"nome_ponto": "Saída da ETE", "cliente": {"nome_reduzido": "Têxtil"}}}  # fmt: skip
+    dados = dados_falsos()
+    dados["relatorio"] |= {"status_relatorio": "aprovado", "parecer_final": "Os resultados atendem.",
+                           "parecer_conclusivo": "favoravel"}  # fmt: skip
+    dados["alertas"] = []
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo_cad, "clientes", lambda sb: [])
+    monkeypatch.setattr(repo_cad, "pontos", lambda sb: [])
+    monkeypatch.setattr(repo, "buscar", lambda sb, **kw: [amostra])
+    monkeypatch.setattr(repo, "detalhe", lambda sb, i: dados)
+    at = _pagina("pages/consulta.py", _auth({"amostra.ver", "lote.importar"}))
+    assert not at.exception, at.exception
+    assert at.dataframe[0].value.iloc[0]["Situação"] == "aprovada"
