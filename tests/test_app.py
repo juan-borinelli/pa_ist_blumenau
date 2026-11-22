@@ -204,3 +204,65 @@ def test_pagina_usuarios_barra_o_coordenador():
     at = _pagina("pages/usuarios.py", _auth({"amostra.ver", "lote.liberar", "cadastro.catalogo"}))
     assert not at.title
     assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_conferencia_renderiza_vereditos(monkeypatch):
+    import login
+    from repositorio import clientes as repo_cad
+    from repositorio import conferencia as repo
+    from tests.test_repositorio_conferencia import dados_falsos
+
+    dados = dados_falsos()
+    dados["relatorio"]["parecer_sugerido"] = "Os resultados atendem, exceto para o parâmetro Zinco (CONAMA 430/2011)."
+    dados["relatorio"]["parecer_conclusivo"] = "desfavoravel"
+    dados["avaliacoes"] = [
+        {"id_resultado": 100, "id_legislacao": 1, "status": "nao_atende", "motivo": None, "id_criterio": 5,
+         "criterio_regulatorio": {"texto_vmp": "até 5,0"}},
+    ]  # fmt: skip
+    lista = [{"id_relatorio": 1, "parecer_conclusivo": "desfavoravel", "criado_em": "2026-11-22T10:00:00+00:00",
+              "amostra": dados["relatorio"]["amostra"]}]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "relatorios_em_conferencia", lambda sb: lista)
+    monkeypatch.setattr(repo, "relatorios_conferidos", lambda sb: [])
+    monkeypatch.setattr(repo, "dados_do_relatorio", lambda sb, i: dados)
+    monkeypatch.setattr(repo_cad, "legislacoes", lambda sb: [
+        {"id_legislacao": 1, "nome_legislacao": "CONAMA 430/2011", "ativo": True, "classe_legislacao": []}
+    ])  # fmt: skip
+    at = _pagina("pages/conferencia.py", _auth({"amostra.ver", "relatorio.conferir"}, nivel=2))
+    assert not at.exception, at.exception
+    tabela = at.dataframe[0].value
+    assert list(tabela.columns) == [
+        "Ensaio",
+        "Resultado",
+        "Unidade",
+        "VMP · CONAMA 430/2011",
+        "Situação · CONAMA 430/2011",
+    ]
+    assert tabela.iloc[0]["Situação · CONAMA 430/2011"] == "NÃO ATENDE"
+    assert tabela.iloc[1]["Situação · CONAMA 430/2011"] == "—"  # coordenada não é avaliada
+    assert any("exceto para o parâmetro Zinco" in m.value for m in at.markdown)
+
+
+def test_pagina_liberar_barra_o_tecnico():
+    at = _pagina("pages/liberar.py", _auth({"amostra.ver", "lote.importar"}))
+    assert at.error[0].value == "Você não tem permissão para esta ação."
+
+
+def test_pagina_conferencia_vazia_mostra_os_encaminhados(monkeypatch):
+    import login
+    from repositorio import conferencia as repo
+
+    conferido = {
+        "id_relatorio": 2, "parecer_conclusivo": "favoravel", "conferido_em": "2026-11-22T01:21:00+00:00",
+        "usuario": {"nome": "Pessoa Teste"},
+        "amostra": {"codigo_interno": "70002", "ponto_coleta": {"nome_ponto": "Saída da ETE",
+                    "cliente": {"nome_reduzido": "Têxtil Exemplo"}}},
+    }  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo, "relatorios_em_conferencia", lambda sb: [])
+    monkeypatch.setattr(repo, "relatorios_conferidos", lambda sb: [conferido])
+    at = _pagina("pages/conferencia.py", _auth({"amostra.ver", "relatorio.conferir"}, nivel=2))
+    assert not at.exception, at.exception
+    assert at.expander[0].label == "Encaminhados para aprovação (1)"
+    assert any("Amostra 70002 · Têxtil Exemplo · Saída da ETE · parecer favorável" in m.value for m in at.markdown)
+    assert any("21/11/2026 22:21" in m.value for m in at.markdown)  # horário de São Paulo
