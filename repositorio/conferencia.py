@@ -117,7 +117,8 @@ def dados_do_relatorio(sb: Client, id_relatorio: int) -> dict[str, Any]:
     rel = (
         sb.table("relatorio")
         .select(
-            "id_relatorio, status_relatorio, parecer_sugerido, parecer_conclusivo, id_amostra, "
+            "id_relatorio, status_relatorio, parecer_sugerido, parecer_conclusivo, parecer_final, diagnostico, "
+            "recomendacao, sugestao, observacao_devolucao, conferido_por, conferido_em, id_amostra, "
             "amostra(codigo_interno, codigo_externo, data_hora_coleta, data_conclusao, id_origem, "
             "origem_amostra(id_matriz, descricao), ponto_coleta(nome_ponto, cliente(nome_reduzido, razao_social)))"
         )

@@ -478,6 +478,29 @@ select pg_temp.verifica('falha não apagou as avaliações anteriores',
   (select count(*) from public.avaliacao_conformidade where id_relatorio = (select id_relatorio from v_rel)) = 1);
 reset role;
 
+-- ---------------- devolução com observação (UC11, migration 0016) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select public.trocar_legislacoes_relatorio((select id_relatorio from v_rel),
+  jsonb_build_array(jsonb_build_object('id_legislacao', (select id_leg from v_rel))));
+update public.relatorio set status_relatorio = 'conferido' where id_relatorio = (select id_relatorio from v_rel);
+select pg_temp.deve_falhar('coordenador não devolve relatório (é do gerente)',
+  $q$update public.relatorio set status_relatorio = 'em_conferencia', observacao_devolucao = 'x'
+     where id_relatorio = (select id_relatorio from v_rel)$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+update public.relatorio set status_relatorio = 'em_conferencia', observacao_devolucao = 'Revisar a legislação do ponto'
+ where id_relatorio = (select id_relatorio from v_rel);
+select pg_temp.verifica('gerente devolve com observação e o histórico registra',
+  (select status_relatorio from public.relatorio where id_relatorio = (select id_relatorio from v_rel)) = 'em_conferencia'
+  and exists (select 1 from public.relatorio_historico where id_relatorio = (select id_relatorio from v_rel)
+              and campo = 'observacao_devolucao' and valor_novo = 'Revisar a legislação do ponto'
+              and id_usuario = '00000000-0000-0000-0000-000000000003'));
+select pg_temp.verifica('amostra volta para em conferência',
+  (select status_amostra from public.amostra where id_amostra = (select id_amostra from v_rel)) = 'em_conferencia');
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace

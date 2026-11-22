@@ -27,6 +27,7 @@ PAGINAS: list[Pagina] = [
     Pagina("pages/pendencias.py", "Pendências e vínculo", ":material/rule:", "lote.importar", "Importação"),
     Pagina("pages/liberar.py", "Liberar lote", ":material/lock_open:", "lote.liberar", "Conferência"),
     Pagina("pages/conferencia.py", "Conferência", ":material/fact_check:", "relatorio.conferir", "Conferência"),
+    Pagina("pages/aprovacao.py", "Aprovação e parecer", ":material/verified:", "relatorio.aprovar", "Conferência"),
     Pagina("pages/clientes.py", "Clientes e pontos", ":material/location_on:", "cadastro.cliente_ponto", "Cadastros"),
     Pagina("pages/catalogo.py", "Catálogo técnico", ":material/science:", "cadastro.catalogo", "Cadastros"),
     Pagina("pages/regulatorio.py", "Legislações e critérios", ":material/gavel:", "regulatorio.editar", "Cadastros"),

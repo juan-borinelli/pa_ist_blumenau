@@ -266,3 +266,35 @@ def test_pagina_conferencia_vazia_mostra_os_encaminhados(monkeypatch):
     assert at.expander[0].label == "Encaminhados para aprovação (1)"
     assert any("Amostra 70002 · Têxtil Exemplo · Saída da ETE · parecer favorável" in m.value for m in at.markdown)
     assert any("21/11/2026 22:21" in m.value for m in at.markdown)  # horário de São Paulo
+
+
+def test_pagina_aprovacao_renderiza(monkeypatch):
+    import login
+    from repositorio import aprovacao as repo
+    from repositorio import conferencia as repo_conf
+    from tests.test_repositorio_conferencia import dados_falsos
+
+    dados = dados_falsos()
+    dados["relatorio"] |= {
+        "parecer_sugerido": "Os resultados atendem.", "parecer_conclusivo": "favoravel", "parecer_final": None,
+        "diagnostico": None, "recomendacao": None, "sugestao": None, "observacao_devolucao": None,
+        "conferido_por": "outra-pessoa", "conferido_em": None,
+    }  # fmt: skip
+    conferido = {"id_relatorio": 1, "parecer_conclusivo": "favoravel", "usuario": {"nome": "Coord"},
+                 "amostra": dados["relatorio"]["amostra"]}  # fmt: skip
+    historico = [{"quando": "2026-11-22T01:21:00+00:00", "usuario": "Coord", "campo": "status_relatorio",
+                  "valor_anterior": "em_conferencia", "valor_novo": "conferido", "id_usuario": "c"}]  # fmt: skip
+    monkeypatch.setattr(login, "cliente", lambda: None)
+    monkeypatch.setattr(repo_conf, "relatorios_conferidos", lambda sb: [conferido])
+    monkeypatch.setattr(repo_conf, "dados_do_relatorio", lambda sb, i: dados)
+    monkeypatch.setattr(repo, "historico", lambda sb, i: historico)
+    monkeypatch.setattr(repo, "aprovados_recentes", lambda sb: [])
+    at = _pagina("pages/aprovacao.py", _auth({"amostra.ver", "relatorio.aprovar", "parecer.alterar"}, nivel=3))
+    assert not at.exception, at.exception
+    assert at.text_area[0].value == "Os resultados atendem."
+    assert [b.label for b in at.button] == ["Aprovar", "Devolver para a conferência"]
+
+
+def test_pagina_aprovacao_barra_o_coordenador():
+    at = _pagina("pages/aprovacao.py", _auth({"amostra.ver", "relatorio.conferir", "lote.liberar"}, nivel=2))
+    assert at.error[0].value == "Você não tem permissão para esta ação."

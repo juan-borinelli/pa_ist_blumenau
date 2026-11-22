@@ -4,7 +4,6 @@ from login import cliente, exigir_permissao
 
 exigir_permissao("relatorio.conferir")
 
-import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
@@ -12,15 +11,10 @@ from formatos import data_br  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import conferencia as repo  # noqa: E402
+from telas import ROTULO_CONCLUSIVO as CONCLUSIVO  # noqa: E402
+from telas import cliente_ponto as _cliente_ponto  # noqa: E402
+from telas import mostrar_vereditos  # noqa: E402
 
-ROTULO = {
-    "atende": "atende",
-    "nao_atende": "NÃO ATENDE",
-    "inconclusivo": "inconclusivo",
-    "nao_avaliavel": "não avaliável",
-    "sem_criterio": "sem critério",
-}
-CONCLUSIVO = {"favoravel": "favorável", "desfavoravel": "desfavorável", "inconclusivo": "inconclusivo"}
 sb = cliente()
 
 st.title("Conferência")
@@ -60,12 +54,6 @@ def _encaminhados() -> None:
                 f"{(r.get('usuario') or {}).get('nome', '')} em {data_br(r['conferido_em'], com_hora=True)}"
             )
         st.caption("A aprovação e o parecer final são do Gerente técnico (UC11, próxima etapa).")
-
-
-def _cliente_ponto(a: dict) -> str:
-    p = a.get("ponto_coleta") or {}
-    c = p.get("cliente") or {}
-    return f"{c.get('nome_reduzido') or c.get('razao_social') or ''} · {p.get('nome_ponto', '')}"
 
 
 if not relatorios:
@@ -141,33 +129,6 @@ with st.expander("Legislações do relatório (até 3)", expanded=not dados["leg
 
 # ---------------- vereditos ----------------
 legs = dados["legislacoes"]
-nome_da = {lg["id_legislacao"]: lg["legislacao"]["nome_legislacao"] for lg in legs}
-av = {(a["id_resultado"], a["id_legislacao"]): a for a in dados["avaliacoes"]}
-linhas = []
-for r in dados["resultados"]:
-    e = r["ensaio"]
-    linha = {
-        "Ensaio": f"{e['codigo_ensaio']} · {e['descricao_resumida'] or e['descricao']}",
-        "Resultado": r["resultado_original"],
-        "Unidade": (e.get("unidade_medida") or {}).get("sigla", ""),
-    }
-    for id_leg, nome in nome_da.items():
-        a = av.get((r["id_resultado"], id_leg))
-        linha[f"VMP · {nome}"] = ((a or {}).get("criterio_regulatorio") or {}).get("texto_vmp", "")
-        linha[f"Situação · {nome}"] = ROTULO[a["status"]] if a else "—"
-    linhas.append(linha)
-tabela = pd.DataFrame(linhas)
-colunas_situacao = [c for c in tabela.columns if c.startswith("Situação")]
-
-
-def _cor(valor: str) -> str:
-    if valor == ROTULO["nao_atende"]:
-        return "color: #c62828; font-weight: bold"
-    if valor in (ROTULO["inconclusivo"], ROTULO["nao_avaliavel"]):
-        return "color: #e65100; font-weight: bold"
-    return ""
-
-
 st.subheader("Resultados e conformidade")
 if not legs:
     st.warning("Este relatório não tem legislação. Escolha ao menos uma acima.")
@@ -176,20 +137,9 @@ elif not dados["avaliacoes"]:
         "Nenhum resultado foi avaliado. Confira se os ensaios foram revisados no catálogo (UC10) e se há critério, "
         "e use 'Reavaliar sem mudar'."
     )
-st.dataframe(
-    tabela.style.map(_cor, subset=colunas_situacao) if colunas_situacao else tabela, hide_index=True, width="stretch"
-)
-st.caption("'—' = ensaio não avaliado (não analítico, ou ainda não revisado no catálogo).")
-
-a_ver = [a for a in dados["avaliacoes"] if a["status"] in ("inconclusivo", "nao_avaliavel")]
-if a_ver:
-    nome_ensaio = {r["id_resultado"]: r["ensaio"]["codigo_ensaio"] for r in dados["resultados"]}
-    st.markdown("**Itens que precisam ser vistos**")
-    for a in a_ver:
-        st.write(
-            f"- Ensaio {nome_ensaio.get(a['id_resultado'], '')} · {nome_da.get(a['id_legislacao'], '')}: "
-            f"{ROTULO[a['status']]}. {a['motivo'] or ''}"
-        )
+a_ver = mostrar_vereditos(dados)
+if rel.get("observacao_devolucao"):
+    st.warning(f"Devolvido pelo Gerente técnico: {rel['observacao_devolucao']}")
 
 # ---------------- parecer e encaminhamento ----------------
 st.subheader("Parecer sugerido")
