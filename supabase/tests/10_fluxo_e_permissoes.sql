@@ -501,6 +501,24 @@ select pg_temp.verifica('amostra volta para em conferência',
   (select status_amostra from public.amostra where id_amostra = (select id_amostra from v_rel)) = 'em_conferencia');
 reset role;
 
+-- ---------------- historico_ponto_analito (A7/UC08, migration 0017) ----------------
+update public.ensaio set analito = 'ph teste' where codigo_ensaio = 'DEMO-PH';
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('histórico traz a unidade do ensaio quando o resultado não tem',
+  (select bool_and(id_unidade = (select id_unidade from public.ensaio where codigo_ensaio = 'DEMO-PH'))
+          and count(*) >= 1 and bool_and(codigo_amostra is not null)
+   from public.historico_ponto_analito(
+     (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), 'ph teste', now() + interval '1 day', 120)));
+select pg_temp.verifica('histórico respeita a data de corte (só antes)',
+  not exists (select 1 from public.historico_ponto_analito(
+     (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), 'ph teste', '2000-01-01', 1200)));
+reset role;
+set role anon;
+select pg_temp.deve_falhar('anon não lê histórico',
+  $q$select * from public.historico_ponto_analito(1, 'x', now())$q$);
+reset role;
+
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
   not exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
