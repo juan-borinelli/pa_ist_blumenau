@@ -25,6 +25,7 @@ dados/
 *.csv
 *.dump
 !tests/fixtures/**
+tests/fixtures/**/__pycache__/
 # ferramentas
 .pytest_cache/
 .ruff_cache/
