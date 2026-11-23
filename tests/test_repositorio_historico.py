@@ -13,10 +13,10 @@ def com_ponto():
     return d
 
 
-def historico_falso(valores, unidade=1, op="="):
+def historico_falso(valores, unidade=1, op="=", aprovada=True):
     return [
         {"id_resultado": i, "codigo_amostra": f"6000{i}", "data_hora_coleta": f"2026-02-0{i + 1}T12:00:00+00:00",
-         "operador": op, "valor": v, "id_unidade": unidade, "unidade": "mg/L"}
+         "operador": op, "valor": v, "id_unidade": unidade, "unidade": "mg/L", "aprovada": aprovada}
         for i, v in enumerate(valores)
     ]  # fmt: skip
 
@@ -38,6 +38,11 @@ def test_alerta_do_zinco_contra_o_historico_do_ponto(monkeypatch):
 def test_unidade_do_ensaio_quando_o_resultado_nao_tem(monkeypatch):
     monkeypatch.setattr(repo, "historico", lambda *a: historico_falso([2.0, 2.5, 1.5], unidade=9))
     assert repo.alertas_do_relatorio(None, com_ponto(), ParametrosDesvio()) == []  # histórico em outra unidade
+
+
+def test_historico_ainda_nao_aprovado_nao_gera_alerta(monkeypatch):
+    monkeypatch.setattr(repo, "historico", lambda *a: historico_falso([2.0, 2.5, 1.5], aprovada=False))
+    assert repo.alertas_do_relatorio(None, com_ponto(), ParametrosDesvio()) == []
 
 
 def test_sem_ponto_ou_sem_data_nao_ha_alerta(monkeypatch):

@@ -2,7 +2,8 @@
 
 Histórico: mesmo ponto + mesmo analito, janela de `desvio_meses`, só resultados "=" (o valor real de "<LQ" e ">" é
 desconhecido) na mesma unidade, os `desvio_max_resultados` mais recentes. Alerta se valor > média + k × desvio padrão
-(amostral). k = 1,2 até o IST confirmar (pergunta 3).
+(amostral). k = 1,2 até o IST confirmar (pergunta 3). A estatística usa só amostras aprovadas; as que ainda estão em
+conferência aparecem no gráfico do UC08, mas não pesam na média nem na tendência (pergunta 14).
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ class PontoHistorico:
     operador: str | None
     valor: Decimal
     id_unidade: int | None
+    aprovada: bool = True
 
 
 @dataclass(frozen=True)
@@ -45,13 +47,18 @@ class Alerta:
 
 
 def valores_validos(historico: Sequence[PontoHistorico], id_unidade: int | None, maximo: int) -> list[Decimal]:
-    """Só '=' e mesma unidade; os `maximo` mais recentes (historico vem do mais novo para o mais velho)."""
-    return [p.valor for p in historico if p.operador == "=" and p.id_unidade == id_unidade][:maximo]
+    """Só '=', aprovadas e mesma unidade; os `maximo` mais recentes (historico vem do mais novo para o mais velho)."""
+    return [p.valor for p in historico if p.operador == "=" and p.aprovada and p.id_unidade == id_unidade][:maximo]
 
 
-def pontos_validos_para_grafico(historico: Sequence[PontoHistorico]) -> list[tuple[date, Decimal]]:
-    """Só '=' (o valor de '<LQ' e '>' é desconhecido), da coleta mais antiga para a mais recente."""
-    return sorted((p.data, p.valor) for p in historico if p.operador == "=")
+def pontos_do_grafico(historico: Sequence[PontoHistorico]) -> list[tuple[date, Decimal, bool]]:
+    """(data, valor, aprovada) dos '=' (o valor de '<LQ' e '>' é desconhecido), da coleta mais antiga à mais recente."""
+    return sorted((p.data, p.valor, p.aprovada) for p in historico if p.operador == "=")
+
+
+def serie_para_estatistica(historico: Sequence[PontoHistorico]) -> list[tuple[date, Decimal]]:
+    """Só '=' e aprovadas, em ordem de coleta: base da faixa de alerta e da tendência do UC08."""
+    return [(d, v) for d, v, aprovada in pontos_do_grafico(historico) if aprovada]
 
 
 def faixa_de_alerta(valores: Sequence[Decimal], k: Decimal) -> tuple[Decimal, Decimal, Decimal] | None:

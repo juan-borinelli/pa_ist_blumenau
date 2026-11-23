@@ -69,6 +69,7 @@ Versão de 21/11/2026. Substitui o diagrama geral antigo ("Diagrama Neon") e os 
 
 **UC08 Analisar histórico e tendência**
 - Escolhe ponto e ensaio: tabela e gráfico dos últimos 6 meses (ou últimos 6 resultados), com os limites legais e a faixa de alerta desenhados.
+- Faixa de alerta e tendência usam só amostras aprovadas; as em conferência aparecem no gráfico como ponto vazado. Amostras ainda não liberadas ficam de fora.
 - Evolução: tendência preditiva do esboço alternativo (regressão com 5 ou mais medições, aviso se o limite for cruzado em menos de 90 dias).
 - Permissão: `historico.analisar`.
 

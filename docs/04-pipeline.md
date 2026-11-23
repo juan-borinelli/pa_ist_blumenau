@@ -258,6 +258,7 @@ Padrão único para todas as classes (resposta do IST), com as exceções por le
 
 - Histórico: mesmo ponto + mesmo **analito**, últimos `desvio_meses` (6), limitado aos últimos `desvio_max_resultados` (6) para pontos com coleta frequente. Função `historico_ponto_analito` no banco.
 - Só resultados `=` entram na estatística. Valores `<LQ` e `>` ficam de fora (o valor real é desconhecido). Mínimo `desvio_min_historico` (3) valores; abaixo disso, sem alerta.
+- Só amostras **aprovadas** entram na estatística (média, desvio, faixa de alerta e tendência do UC08). Amostras em conferência ou conferidas aparecem no gráfico do UC08 como ponto vazado, sem peso no cálculo. Amostras `importada` (vínculo com o ponto ainda não conferido na liberação) e canceladas ficam fora de tudo (migration 0019). **Confirmar com o IST (pergunta 14).**
 - Regra: alerta se `valor > média + k × desvio padrão`. `k` fica em `configuracao.desvio_k`. O IST disse "20% do desvio padrão acima da média", o que daria k = 0,2 e alertaria cerca de 42% dos resultados normais. O padrão está em 1,2 (cerca de 12%) **até o IST confirmar**.
 - Gravado em `alerta_desvio` com média, desvio, n e limite usados, para o alerta ser explicável.
 

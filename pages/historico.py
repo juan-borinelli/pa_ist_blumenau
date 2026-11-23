@@ -14,14 +14,16 @@ import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
 from formatos import data_br, numero_br  # noqa: E402
-from pipeline.historico import faixa_de_alerta, pontos_validos_para_grafico, tendencia  # noqa: E402
+from pipeline.historico import faixa_de_alerta, pontos_do_grafico, serie_para_estatistica, tendencia  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import historico as repo  # noqa: E402
 
 sb = cliente()
 st.title("Histórico e tendência")
 st.caption(
-    "Mesmo ponto e mesmo analito (junta códigos diferentes do mesmo parâmetro). Só resultados '=' entram na conta."
+    "Mesmo ponto e mesmo analito (junta códigos diferentes do mesmo parâmetro). Só resultados '=' de amostras "
+    "aprovadas entram na faixa de alerta e na tendência; as que ainda estão em conferência aparecem no gráfico "
+    "como ponto vazado. Amostras ainda não liberadas ficam de fora."
 )
 
 try:
@@ -69,6 +71,7 @@ st.dataframe(
                 for h in linhas
             ],
             "Unidade": [h["unidade"] or "" for h in linhas],
+            "Situação": ["aprovada" if h["aprovada"] else "ainda não aprovada" for h in linhas],
         }
     ),
     hide_index=True,
@@ -76,16 +79,31 @@ st.dataframe(
 )
 
 pontos_historico = [p for p, h in zip(repo.pontos_historico(linhas), linhas, strict=True) if h["unidade"] == unidade]
-serie = pontos_validos_para_grafico(pontos_historico)
-if not serie:
+grafico = pontos_do_grafico(pontos_historico)
+if not grafico:
     st.info("Sem resultados '=' para desenhar (só valores abaixo do LQ ou acima do limite de medição).")
     st.stop()
+serie = serie_para_estatistica(pontos_historico)
 
-dados = pd.DataFrame({"Coleta": [pd.Timestamp(d) for d, _ in serie], "Valor": [float(v) for _, v in serie]})
+dados = pd.DataFrame(
+    {
+        "Coleta": [pd.Timestamp(d) for d, _, _ in grafico],
+        "Valor": [float(v) for _, v, _ in grafico],
+        "Situação": ["aprovada" if aprovada else "ainda não aprovada" for _, _, aprovada in grafico],
+    }
+)
+eixos = {
+    "x": alt.X("Coleta:T", title="Coleta", axis=alt.Axis(format="%d/%m/%Y")),
+    "y": alt.Y("Valor:Q", title=unidade),
+    "tooltip": [alt.Tooltip("Coleta:T", format="%d/%m/%Y"), "Valor:Q", "Situação:N"],
+}
+base = alt.Chart(dados).encode(**eixos)
 camadas = [
-    alt.Chart(dados)
-    .mark_line(point=True)
-    .encode(x=alt.X("Coleta:T", title="Coleta", axis=alt.Axis(format="%d/%m/%Y")), y=alt.Y("Valor:Q", title=unidade))
+    base.mark_line(color="#1565c0"),
+    base.transform_filter(alt.datum["Situação"] == "aprovada").mark_point(filled=True, size=60, color="#1565c0"),
+    base.transform_filter(alt.datum["Situação"] != "aprovada").mark_point(
+        filled=False, size=60, color="#1565c0", strokeWidth=2
+    ),
 ]
 limites_unidade = [c for c in limites if c["valor_max_permitido"] is not None]
 for c in limites_unidade:
@@ -105,20 +123,23 @@ if faixa:
         .encode(y="y:Q", tooltip="rotulo:N")
     )
 st.altair_chart(alt.layer(*camadas), width="stretch")
-legenda = ["linha vermelha tracejada: limite legal das legislações padrão do ponto"] if limites_unidade else []
+legenda = ["ponto cheio: aprovada · ponto vazado: ainda não aprovada (fora da faixa e da tendência)"]
+if limites_unidade:
+    legenda.append("linha vermelha tracejada: limite legal das legislações padrão do ponto")
 if faixa:
     legenda.append(
         f"linha laranja: faixa de alerta {numero_br(limite_alerta.quantize(Decimal('0.01')))} "
         f"(média {numero_br(media.quantize(Decimal('0.01')))}, k = {numero_br(params.k)}, "
-        f"últimos {min(len(serie), params.maximo)} resultados)"
+        f"últimos {min(len(serie), params.maximo)} resultados aprovados)"
     )
-if legenda:
-    st.caption(" · ".join(legenda))
+else:
+    legenda.append("sem faixa de alerta: são necessários 2 ou mais resultados aprovados")
+st.caption(" · ".join(legenda))
 
 limite_max = min((Decimal(str(c["valor_max_permitido"])) for c in limites_unidade), default=None)
 t = tendencia(serie, limite_max, datetime.now(repo.FUSO).date())
 if t is None:
-    st.caption("Tendência: são necessárias 5 ou mais medições em dias diferentes.")
+    st.caption("Tendência: são necessárias 5 ou mais medições aprovadas em dias diferentes.")
 elif t.alerta:
     st.error(
         f"Tendência de alta: o limite {numero_br(limite_max)} pode ser cruzado por volta de "

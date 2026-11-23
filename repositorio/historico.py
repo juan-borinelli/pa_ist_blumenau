@@ -35,7 +35,10 @@ def parametros(sb: Client) -> ParametrosDesvio:
 
 
 def historico(sb: Client, id_ponto: int, analito: str, ate: datetime, meses: int) -> list[dict[str, Any]]:
-    """Linhas de historico_ponto_analito (migration 0017), do mais novo para o mais velho, antes de `ate`."""
+    """Linhas de historico_ponto_analito (migration 0019), do mais novo para o mais velho, antes de `ate`.
+
+    Só amostras que passaram da liberação; `aprovada` diz se entra na estatística.
+    """
     return (
         executar(
             sb.rpc(
@@ -54,6 +57,7 @@ def pontos_historico(linhas: list[dict[str, Any]]) -> list[PontoHistorico]:
             h["operador"],
             Decimal(str(h["valor"])),
             h["id_unidade"],
+            h["aprovada"],
         )
         for h in linhas
     ]
