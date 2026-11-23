@@ -45,6 +45,8 @@
 | 22/11/2026 | Só entram na avaliação ensaios `avalia_conformidade` (revisados no UC10); os demais aparecem como "—" na conferência | Ensaio sem unidade e analito não pode ser comparado |
 | 22/11/2026 | Nenhum parâmetro com critério: parecer "inconclusivo" com texto próprio | "Tudo atende" seria falso quando nada foi avaliado |
 | 22/11/2026 | Encaminhar para aprovação com item inconclusivo ou não avaliável exige marcar "revisei" | A spec diz que esses itens precisam ser vistos |
+| 23/11/2026 | Histórico (A7 e UC08): estatística (média, desvio, faixa de alerta, tendência) só com amostras aprovadas; em conferência e conferidas aparecem no gráfico como ponto vazado; `importada` e cancelada ficam fora de tudo (migration 0019). Alerta já gravado não é recalculado | O vínculo de amostra `importada` ainda não teve a segunda conferência; a linha de base deve ser dado que percorreu a cadeia inteira. Pergunta 14 |
+| 23/11/2026 | Início vira fila de trabalho: um cartão por tarefa que a permissão do usuário alcança (pendências do seu nível, lotes a liberar, relatórios em conferência, devolvidos, alertas de desvio sem ciência, aguardando aprovação, ensaios desconhecidos, coordenadas divergentes), cada um com link para a página. Só contagens (`count` + `head`), sem cache; alerta conta só os abertos de relatório em conferência. Sem gráficos nem estatísticas gerais | O alerta só tem sentido junto do relatório; painel gerencial não está nos casos de uso |
 | 22/11/2026 | Verificação cruzada do VMP exportado (problema 2) e `criterio_faltante` ficam para depois: a gravação não guarda os VMPs da expedição e falta a legislação de cada coluna (pergunta 8) | Depende do IST |
 | 22/11/2026 | Alerta de desvio (A7) gerado ao avaliar o relatório (liberação e reavaliação); alerta existente não é sobrescrito (ciência preservada). Histórico só com "=" na mesma unidade efetiva (resultado ou ensaio); desvio padrão amostral | O valor de "<LQ" é desconhecido; misturar µg/L e mg/L falsearia a média |
 | 22/11/2026 | Correlação (A8) é aviso na conferência e só aponta violação certa (respeita "<" e ">"); analito da regra normalizado como no UC10 | O seed grava "DBO", o catálogo grava "dbo" |
@@ -74,6 +76,7 @@
 | 11 | Prazo de guarda de registros de ensaio e laudo | Política de retenção |
 | 12 | Amostras com ano do código diferente do ano da coleta são normais? | Não |
 | 13 | Resultado `<1` (abaixo do LQ) atende um VMP `Ausente` (ex.: E. coli)? | Não: até a resposta, vira `nao_avaliavel` |
+| 14 | O histórico usado no alerta de desvio e na tendência deve ter só amostras com parecer aprovado, ou também as ainda em conferência? (A aprovação valida o parecer; o valor já veio validado do UltraLIMS. Só aprovadas deixa o alerta mais lento no começo e com buracos se a aprovação atrasar) | Não: até a resposta, só aprovadas na estatística e as em conferência só no gráfico |
 
 ## Plano de construção
 

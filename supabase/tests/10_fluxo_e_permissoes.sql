@@ -510,6 +510,13 @@ select pg_temp.verifica('histórico traz a unidade do ensaio quando o resultado 
           and count(*) >= 1 and bool_and(codigo_amostra is not null)
    from public.historico_ponto_analito(
      (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), 'ph teste', now() + interval '1 day', 120)));
+select pg_temp.verifica('histórico (0019) só traz amostra liberada e marca a aprovada',
+  (select bool_and(a.status_amostra in ('em_conferencia', 'conferida', 'aprovada')
+                   and h.aprovada = (a.status_amostra = 'aprovada'))
+   from public.historico_ponto_analito(
+     (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), 'ph teste', now() + interval '1 day', 120) h
+   join public.resultado_ensaio r using (id_resultado)
+   join public.amostra a on a.id_amostra = r.id_amostra));
 select pg_temp.verifica('histórico respeita a data de corte (só antes)',
   not exists (select 1 from public.historico_ponto_analito(
      (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), 'ph teste', '2000-01-01', 1200)));

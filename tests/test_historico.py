@@ -134,14 +134,34 @@ def test_tendencia_exige_5_medicoes_em_dias_diferentes():
 
 
 def test_pontos_para_grafico_so_iguais_em_ordem_de_coleta():
-    from pipeline.historico import pontos_validos_para_grafico
+    from pipeline.historico import pontos_do_grafico, serie_para_estatistica
 
     h = [
         PontoHistorico(date(2026, 3, 1), "=", D(3), MG),
         PontoHistorico(date(2026, 1, 1), "<", D(1), MG),
         PontoHistorico(date(2026, 2, 1), "=", D(2), MG),
+        PontoHistorico(date(2026, 4, 1), "=", D(9), MG, aprovada=False),
     ]
-    assert pontos_validos_para_grafico(h) == [(date(2026, 2, 1), D(2)), (date(2026, 3, 1), D(3))]
+    assert pontos_do_grafico(h) == [
+        (date(2026, 2, 1), D(2), True),
+        (date(2026, 3, 1), D(3), True),
+        (date(2026, 4, 1), D(9), False),  # aparece no gráfico, vazado
+    ]
+    assert serie_para_estatistica(h) == [(date(2026, 2, 1), D(2)), (date(2026, 3, 1), D(3))]
+
+
+def test_amostra_nao_aprovada_nao_entra_na_estatistica():
+    pendentes = [PontoHistorico(date(2026, 1, 1), "=", D(v), MG, aprovada=False) for v in (1, 1, 1)]
+    assert alerta_desvio("=", D(500), MG, pendentes, P) is None  # sem 3 aprovadas, sem alerta
+    aprovadas = hist(10, 12, 14)
+    a = alerta_desvio("=", D(15), MG, pendentes + aprovadas, P)
+    assert a is not None and a.n_historico == 3 and a.media == D(12)  # as pendentes não puxam a média
+
+
+def test_maximo_conta_so_as_aprovadas():
+    recentes_pendentes = [PontoHistorico(date(2026, 6, 1), "=", D(1), MG, aprovada=False) for _ in range(6)]
+    a = alerta_desvio("=", D(15), MG, recentes_pendentes + hist(10, 12, 14), P)
+    assert a is not None and a.n_historico == 3
 
 
 def test_planilha_de_historico_alerta_so_em_junho():

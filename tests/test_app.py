@@ -36,7 +36,12 @@ def test_sem_login_mostra_so_o_formulario():
     assert not at.sidebar.button  # sem botão Sair
 
 
-def test_logado_ve_inicio_e_sair():
+def test_logado_ve_inicio_e_sair(monkeypatch):
+    import login
+    from repositorio import inicio
+
+    monkeypatch.setattr(login, "cliente", lambda: object())
+    monkeypatch.setattr(inicio, "contar", lambda sb, chave, nivel: 0)
     at = _app(_auth({"amostra.ver", "lote.importar"}))
     assert not at.exception
     assert at.title[0].value == "Olá, Pessoa Teste"
@@ -369,7 +374,7 @@ def test_pagina_historico_desenha_e_mostra_tendencia(monkeypatch):
 
     linhas = [
         {"id_resultado": i, "codigo_amostra": f"7000{i}", "data_hora_coleta": f"2026-0{i + 1}-10T12:00:00+00:00",
-         "operador": "=", "valor": 10 + i, "id_unidade": 1, "unidade": "mg/L"}
+         "operador": "=", "valor": 10 + i, "id_unidade": 1, "unidade": "mg/L", "aprovada": i < 4}
         for i in range(6)
     ][::-1]  # fmt: skip
     monkeypatch.setattr(login, "cliente", lambda: None)
@@ -387,9 +392,11 @@ def test_pagina_historico_desenha_e_mostra_tendencia(monkeypatch):
     ])  # fmt: skip
     at = _pagina("pages/historico.py", _auth({"amostra.ver", "historico.analisar"}, nivel=2))
     assert not at.exception, at.exception
-    assert len(at.dataframe[0].value) == 6
-    assert any("faixa de alerta" in c.value for c in at.caption)
-    assert any("Tendência" in c.value for c in at.caption) or at.error
+    tabela = at.dataframe[0].value
+    assert len(tabela) == 6
+    assert list(tabela["Situação"]) == ["ainda não aprovada"] * 2 + ["aprovada"] * 4  # do mais novo ao mais velho
+    assert any("últimos 4 resultados aprovados" in c.value for c in at.caption)  # as 2 pendentes ficam fora
+    assert any("5 ou mais medições aprovadas" in c.value for c in at.caption)
 
 
 def test_pagina_historico_barra_o_tecnico():
