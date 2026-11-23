@@ -36,7 +36,12 @@ def test_sem_login_mostra_so_o_formulario():
     assert not at.sidebar.button  # sem botão Sair
 
 
-def test_logado_ve_inicio_e_sair():
+def test_logado_ve_inicio_e_sair(monkeypatch):
+    import login
+    from repositorio import inicio
+
+    monkeypatch.setattr(login, "cliente", lambda: object())
+    monkeypatch.setattr(inicio, "contar", lambda sb, chave, nivel: 0)
     at = _app(_auth({"amostra.ver", "lote.importar"}))
     assert not at.exception
     assert at.title[0].value == "Olá, Pessoa Teste"
