@@ -10,3 +10,13 @@ toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false
+
+# Tema claro e escuro separados: o usuário escolhe em Configurações.
+# (Cores direto em [theme] criariam um tema único e travariam a escolha.)
+[theme.light]
+primaryColor = "#2F2C79"              # botões principais, seleção, foco
+backgroundColor = "#FAF9F6"           # off-white
+secondaryBackgroundColor = "#EFEDE8"  # campos e caixas, um pouco mais escuros que o fundo
+
+[theme.dark]
+primaryColor = "#2F2C79"
