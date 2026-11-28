@@ -22,7 +22,7 @@ Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras 
 
 ## 3. App (Streamlit Community Cloud)
 
-- [ ] Repositório **privado**. Antes de abrir, confirmar com o IST se pode expor nomes de clientes e pontos citados na documentação. Antes de fechar, dar ao Streamlit acesso a repositórios privados no GitHub: com o repositório privado sem essa permissão, o app passa a exigir login do Streamlit e cai (503). Depois, em Sharing, deixar o app público.
+- [x] Repositório **privado** (desde 27/11/2026). Ao fechar um repositório, o Community Cloud fecha o app junto: em Sharing, deixar o app público de novo e dar **Reboot app** (o Streamlit precisa ter acesso a repositórios privados no GitHub).
 - [x] Secrets só com a seção `[supabase]`: `url` e `publishable_key` **do projeto de produção** (a do desenvolvimento dá "Invalid API key"). A chave secret/service_role nunca vai para o app.
 - [x] Python 3.11; `.streamlit/config.toml` versionado (XSRF ligado, `showErrorDetails = "none"`, upload de 10 MB).
 - [x] Testar login, expiração (30 min parado) e bloqueio após 5 senhas erradas no endereço público.
