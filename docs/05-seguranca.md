@@ -52,7 +52,7 @@ gatherUsageStats = false
 ## Segredos
 
 - `.streamlit/secrets.toml` e `.env` no `.gitignore`. No Community Cloud, pelo gerenciador de secrets.
-- O app tem só `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. A chave secret fica fora do app.
+- O app tem só a seção `[supabase]` com `url` e `publishable_key` (do projeto em que roda). A chave secret fica fora do app.
 - `gitleaks` no pre-commit e no CI.
 
 ## LGPD

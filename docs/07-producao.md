@@ -1,32 +1,32 @@
 # Checklist de produção
 
-Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras de `05-seguranca.md` e o que aprendemos no MVP. Marque cada item antes de importar a primeira planilha real.
+Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras de `05-seguranca.md` e o que aprendemos no MVP. Marque cada item antes de importar a primeira planilha real. Produção no ar desde 24/11/2026 (Supabase `pa_ist_blumenau`, sa-east-1; app em https://ist-blumenau.streamlit.app).
 
 ## 1. Banco (Supabase)
 
-- [ ] **Projeto novo para produção**, na região **São Paulo (sa-east-1)**. O projeto de desenvolvimento está nos EUA e tem dados fictícios: não reaproveitar.
-- [ ] `supabase link` no projeto novo e `supabase db push` (aplica as 19 migrations em ordem).
-- [ ] Rodar `supabase/seed.sql` (cargos, permissões, configuração, regras de correlação) e `supabase/seed_ensaios.sql` (catálogo de ensaios a revisar).
-- [ ] **Não rodar `supabase/seed_demo.sql`.** Se, por exceção, o projeto de desenvolvimento for promovido, apagar antes os dados do seed_demo (clientes, pontos, lotes e amostras fictícios) e os usuários de teste.
-- [ ] Conferir o job de limpeza (A10): `select jobname, schedule, active from cron.job;` deve mostrar `ist-limpeza-diaria`, `0 6 * * *`, ativo. Depois do primeiro dia, a UC14 mostra o evento "limpeza automática".
-- [ ] Painel > **Advisors** (Security e Performance): sem alertas de RLS ou de função exposta. `supabase db lint --remote -s public` sem erros.
+- [x] **Projeto novo para produção**, na região **São Paulo (sa-east-1)**. O projeto de desenvolvimento está nos EUA e tem dados fictícios: não reaproveitar.
+- [x] `supabase link` no projeto novo e `supabase db push` (aplica as 19 migrations em ordem).
+- [x] Rodar `supabase/seed.sql` (cargos, permissões, configuração, regras de correlação) e `supabase/seed_ensaios.sql` (catálogo de ensaios a revisar).
+- [x] **Não rodar `supabase/seed_demo.sql`.** Se, por exceção, o projeto de desenvolvimento for promovido, apagar antes os dados do seed_demo (clientes, pontos, lotes e amostras fictícios) e os usuários de teste.
+- [x] Conferir o job de limpeza (A10): `select jobname, schedule, active from cron.job;` deve mostrar `ist-limpeza-diaria`, `0 6 * * *`, ativo. Depois do primeiro dia, a UC14 mostra o evento "limpeza automática".
+- [x] Painel > **Advisors** (Security e Performance): sem alertas de RLS ou de função exposta. `supabase db lint --remote -s public` sem erros.
 - [ ] Backups: confirmar no plano contratado se há backup diário (e por quantos dias). No plano gratuito o projeto pausa após uma semana sem uso.
 
 ## 2. Autenticação
 
-- [ ] Authentication > Sign In / Providers > Email: **cadastro público desligado** ("Allow new users to sign up").
-- [ ] Senha mínima de 10 caracteres (igual à tela "Alterar minha senha"). Se o plano permitir, ligar a proteção contra senhas vazadas.
-- [ ] Criar o primeiro Gerente técnico (Create new user + Auto Confirm, senha provisória) e cadastrá-lo em `usuario` com cargo 3. Os demais entram pela UC13.
-- [ ] Site URL e Redirect URLs com o endereço público do app (pré-requisito do convite por e-mail, que hoje está adiado).
+- [x] Authentication > Sign In / Providers > Email: **cadastro público desligado** ("Allow new users to sign up").
+- [x] Senha mínima de 10 caracteres (igual à tela "Alterar minha senha"). Se o plano permitir, ligar a proteção contra senhas vazadas (não habilitou no plano gratuito).
+- [x] Criar o primeiro Gerente técnico (Create new user + Auto Confirm, senha provisória) e cadastrá-lo em `usuario` com cargo 3. Os demais entram pela UC13.
+- [x] Site URL e Redirect URLs com o endereço público do app (pré-requisito do convite por e-mail, que hoje está adiado).
 - [ ] SMTP próprio (o e-mail padrão do Supabase tem limite baixo por hora), quando o convite por e-mail entrar.
 
 ## 3. App (Streamlit Community Cloud)
 
-- [ ] Repositório **privado**. Antes de abrir, confirmar com o IST se pode expor nomes de clientes e pontos citados na documentação.
-- [ ] Secrets só com `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY`. A chave secret/service_role nunca vai para o app.
-- [ ] Python 3.11; `.streamlit/config.toml` versionado (XSRF ligado, `showErrorDetails = "none"`, upload de 10 MB).
-- [ ] Testar login, expiração (30 min parado) e bloqueio após 5 senhas erradas no endereço público.
-- [ ] Logs do Community Cloud: sem e-mail, senha, token ou conteúdo de planilha (só UUID e id de correlação).
+- [x] Repositório **privado**. Antes de abrir, confirmar com o IST se pode expor nomes de clientes e pontos citados na documentação.
+- [x] Secrets só com a seção `[supabase]`: `url` e `publishable_key` **do projeto de produção** (a do desenvolvimento dá "Invalid API key"). A chave secret/service_role nunca vai para o app.
+- [x] Python 3.11; `.streamlit/config.toml` versionado (XSRF ligado, `showErrorDetails = "none"`, upload de 10 MB).
+- [x] Testar login, expiração (30 min parado) e bloqueio após 5 senhas erradas no endereço público.
+- [x] Logs do Community Cloud: sem e-mail, senha, token ou conteúdo de planilha (só UUID e id de correlação).
 
 ## 4. Dados e LGPD
 
