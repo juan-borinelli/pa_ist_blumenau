@@ -45,6 +45,7 @@ gatherUsageStats = false
 ## Upload e exportação
 
 - Validação no servidor: 10 MB, `PK\x03\x04`, ≤ 100 MB descompactado, ≤ 500 entradas no ZIP, sem `vbaProject.bin`, só `.xlsx`.
+- PDF do UC12 (legislação): 10 MB, `%PDF-`, até 50 páginas, só `.pdf`; lido com `pdfplumber` (só texto e posição das palavras, nada é executado); não é guardado.
 - `openpyxl` com `read_only=True, data_only=True` e `defusedxml` instalado.
 - Processamento em `BytesIO`; o arquivo não é gravado em disco nem no banco (só o hash SHA-256).
 - Exportação: prefixar `'` em textos que começam com `= + - @ \t \r`; números continuam números.

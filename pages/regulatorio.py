@@ -12,6 +12,17 @@ import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
 from formatos import data_br, numero_br  # noqa: E402
+from pipeline.arquivo import ArquivoInvalido, hash_sha256  # noqa: E402
+from pipeline.legislacao_pdf import (  # noqa: E402
+    IMPORTAVEIS,
+    STATUS,
+    ContextoImportacao,
+    ler_relatorio_legislacao,
+    normalizar,
+    payload_importacao,
+    planejar_importacao,
+    sugerir,
+)
 from pipeline.regulatorio import (  # noqa: E402
     NovoCriterio,
     descricao_limite_banco,
@@ -27,7 +38,8 @@ if aviso := st.session_state.pop("aviso_regulatorio", None):
     st.success(aviso)
 
 
-def _executar(acao, mensagem: str, contexto: str) -> None:
+def _executar(acao, mensagem, contexto: str) -> None:
+    """mensagem: texto ou função (para mensagens que dependem do resultado da ação)."""
     try:
         acao()
     except ErroNegocio as e:
@@ -35,7 +47,7 @@ def _executar(acao, mensagem: str, contexto: str) -> None:
     except Exception as e:
         tratar_erro(e, contexto)
     else:
-        st.session_state["aviso_regulatorio"] = mensagem
+        st.session_state["aviso_regulatorio"] = mensagem() if callable(mensagem) else mensagem
         st.rerun()
 
 
@@ -77,7 +89,9 @@ def _vigente(c: dict) -> bool:
     )
 
 
-aba_leg, aba_crit, aba_conv = st.tabs(["Legislações e classes", "Critérios", "Conversões de unidade"])
+aba_leg, aba_crit, aba_pdf, aba_conv = st.tabs(
+    ["Legislações e classes", "Critérios", "Importar do PDF", "Conversões de unidade"]
+)
 
 # ---------------- legislações ----------------
 with aba_leg:
@@ -204,7 +218,9 @@ with aba_crit:
         sel = st.dataframe(
             tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tab_crit"
         )
-        escolhido = visiveis[sel.selection.rows[0]] if sel.selection.rows else None
+        escolhido = (
+            visiveis[sel.selection.rows[0]] if sel.selection.rows and sel.selection.rows[0] < len(visiveis) else None
+        )
 
         def _formulario_vmp(prefixo: str, unidade_padrao: int | None) -> tuple[str, int | None]:
             """VMP + unidade fora de form, para a interpretação aparecer enquanto se digita."""
@@ -342,6 +358,191 @@ with aba_crit:
                     f"Critério de {ens['codigo_ensaio']} cadastrado.",
                     "regulatorio.criterio",
                 )
+
+# ---------------- importar do PDF do UltraLIMS ----------------
+NAO_IMPORTAR = -1
+
+
+def _ler_pdf(arquivo) -> object | None:
+    """Lê uma vez por arquivo (guardado na sessão deste usuário pelo hash; o arquivo em si não é guardado)."""
+    conteudo = arquivo.getvalue()
+    chave = hash_sha256(conteudo)
+    lido = st.session_state.get("pdf_leg_lido")
+    if lido and lido[0] == chave:
+        return lido[1]
+    try:
+        rel = ler_relatorio_legislacao(conteudo, arquivo.name)
+    except ArquivoInvalido as e:
+        st.error(str(e))
+        return None
+    except Exception as e:
+        tratar_erro(e, "regulatorio.pdf_ler")
+        return None
+    st.session_state["pdf_leg_lido"] = (chave, rel)
+    return rel
+
+
+def _limpar_importacao_pdf() -> None:
+    """Depois de importar, a tela volta ao início: a prévia antiga não vale mais (o cadastro mudou)."""
+    st.session_state["pdf_leg_rodada"] = st.session_state.get("pdf_leg_rodada", 0) + 1
+    for chave in [k for k in st.session_state if k.startswith(("pdf_leg_", "pdf_conf_")) and k != "pdf_leg_rodada"]:
+        del st.session_state[chave]
+
+
+def _importacao_pdf(rel) -> None:
+    st.markdown(f"**No PDF:** {rel.legislacao} · matriz {rel.matriz} · origem {rel.origem}")
+    for aviso in rel.nao_lidas:
+        st.warning(f"Linha não lida ({aviso}): confira no UltraLIMS e cadastre à mão na aba Critérios.")
+
+    c1, c2, c3 = st.columns(3)
+    ids_leg = [None, *nome_leg]
+    sugerida = sugerir(rel.legislacao, nome_leg)
+    id_leg = c1.selectbox(
+        "Legislação no sistema", ids_leg, ids_leg.index(sugerida),
+        format_func=lambda i: "Nova legislação" if i is None else nome_leg[i], key="pdf_leg_id",
+    )  # fmt: skip
+    ids_mat = [None, *nome_matriz]
+    id_matriz = c2.selectbox(
+        "Matriz", ids_mat, ids_mat.index(sugerir(rel.matriz, nome_matriz)),
+        format_func=lambda i: "qualquer" if i is None else nome_matriz[i], key="pdf_leg_mat",
+    )  # fmt: skip
+    da_matriz = {o["id_origem"]: o["descricao"] for o in origens if o["id_matriz"] == id_matriz}
+    ids_ori = [None, *da_matriz]
+    id_origem = c3.selectbox(
+        "Origem", ids_ori, ids_ori.index(sugerir(rel.origem, da_matriz)),
+        format_func=lambda i: "qualquer" if i is None else da_matriz[i], key=f"pdf_leg_ori_{id_matriz}",
+    )  # fmt: skip
+    if id_matriz is None or id_origem is None:
+        st.warning(
+            "Sem matriz ou origem, o critério vale para qualquer uma. Se a do PDF não está na lista, cadastre-a no "
+            "Catálogo (UC10) antes de importar."
+        )
+
+    legislacao: dict = {"id_legislacao": id_leg}
+    inicio_padrao = hoje
+    if id_leg is None:
+        n1, n2, n3 = st.columns([3, 1, 1])
+        nome_novo = n1.text_input("Nome da nova legislação", rel.legislacao, max_chars=120, key="pdf_leg_nome")
+        ids_org = [None, *sigla_orgao]
+        orgao = n2.selectbox(
+            "Órgão", ids_org, format_func=lambda i: "—" if i is None else sigla_orgao[i], key="pdf_leg_org"
+        )
+        ini_leg = n3.date_input("Início da vigência da lei", None, format="DD/MM/YYYY", key="pdf_leg_ini")
+        legislacao = {
+            "id_legislacao": None, "nome_legislacao": nome_novo.strip(), "id_orgao": orgao,
+            "data_inicio_vigencia": ini_leg.isoformat() if ini_leg else None,
+        }  # fmt: skip
+        inicio_padrao = ini_leg or hoje
+    else:
+        ini_leg = next(lg["data_inicio_vigencia"] for lg in legislacoes if lg["id_legislacao"] == id_leg)
+        inicio_padrao = date.fromisoformat(ini_leg) if ini_leg else hoje
+    v1, v2 = st.columns(2)
+    inicio = v1.date_input(
+        "Início da vigência dos critérios", inicio_padrao, format="DD/MM/YYYY", key=f"pdf_leg_vig_{id_leg}"
+    )
+    ausente = v2.checkbox(
+        "Ler máximo 0,000001 em Aus/Pres como 'Ausente'",
+        key="pdf_leg_ausente",
+        help="É como o UltraLIMS parece gravar 'Ausente' (pergunta 16 ao IST). Sem marcar, essas linhas não entram.",
+    )
+
+    ctx = ContextoImportacao(
+        id_legislacao=id_leg, id_matriz=id_matriz, id_origem=id_origem, vigencia_inicio=inicio,
+        unidades=catalogo_unidades, ensaio_por_codigo={e["codigo_ensaio"]: e for e in ensaios},
+        classe_por_nome={normalizar(c["nome_classe"]): c["id_classe"] for c in classes_de.get(id_leg, [])},
+        criterios=[c for c in criterios if c["id_legislacao"] == id_leg], ausente_confirmado=ausente,
+    )  # fmt: skip
+    conflitos = [i for i in planejar_importacao(rel, ctx) if i.status == "conflito"]
+    escolhas: dict[str, int | None] = {}
+    if conflitos:
+        st.markdown("**Conflitos: o mesmo ensaio aparece com limites diferentes. Escolha a linha válida.**")
+        for item in conflitos:
+            escolha = st.radio(
+                f"{item.codigo} · {item.descricao} ({item.classe or 'Sem classe'})",
+                [*range(len(item.variantes)), NAO_IMPORTAR], index=None,
+                format_func=lambda k, item=item: "Não importar" if k == NAO_IMPORTAR else item.variantes[k].rotulo(),
+                key=f"pdf_conf_{item.chave}",
+            )  # fmt: skip
+            if escolha is not None:  # None = ainda não escolheu
+                escolhas[item.chave] = None if escolha == NAO_IMPORTAR else escolha
+    itens = planejar_importacao(rel, ContextoImportacao(**{**ctx.__dict__, "escolhas": escolhas}))
+    sem_escolha = [i for i in itens if i.status == "conflito"]
+
+    contagem = {s: sum(i.status == s for i in itens) for s in STATUS}
+    ensaios_novos = len({i.codigo for i in itens if i.status in IMPORTAVEIS and i.ensaio_novo})
+    m = st.columns(4)
+    m[0].metric("Novos critérios", contagem["novo"])
+    m[1].metric("Novas versões", contagem["nova_versao"])
+    m[2].metric("Iguais ao cadastro", contagem["igual"])
+    m[3].metric("Não entram", len(itens) - contagem["novo"] - contagem["nova_versao"] - contagem["igual"])
+    if ensaios_novos:
+        st.info(
+            f"{ensaios_novos} ensaio(s) do PDF não estão no catálogo: entram como pendentes de revisão, com o nome e "
+            "a unidade do PDF. O critério só é usado depois que o ensaio for revisado no Catálogo (UC10)."
+        )
+
+    def _obs(i) -> str:
+        partes = [i.motivo] if i.motivo else []
+        if i.ensaio_novo:
+            partes.append("ensaio novo no catálogo")
+        if i.repeticoes > 1:
+            partes.append(f"{i.repeticoes} linhas iguais no PDF")
+        return "; ".join(partes)
+
+    filtro = st.multiselect(
+        "Mostrar", list(STATUS), default=[s for s in STATUS if contagem[s]], format_func=STATUS.__getitem__,
+        key="pdf_leg_filtro",
+    )  # fmt: skip
+    visiveis = [i for i in itens if i.status in filtro]
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "Ensaio": [i.codigo for i in visiveis],
+                "Descrição": [i.descricao for i in visiveis],
+                "Classe": [i.classe or "Sem classe" for i in visiveis],
+                "VMP": [i.texto_vmp or "" for i in visiveis],
+                "Unidade": [i.unidade for i in visiveis],
+                "Situação": [STATUS[i.status] for i in visiveis],
+                "Observação": [_obs(i) for i in visiveis],
+            }
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
+    a_importar = contagem["novo"] + contagem["nova_versao"]
+    if sem_escolha:
+        st.caption(f"Resolva os {len(sem_escolha)} conflito(s) acima para liberar a importação.")
+    nome_ok = id_leg is not None or bool(legislacao.get("nome_legislacao"))
+    if st.button(
+        f"Importar {a_importar} critério(s)",
+        type="primary",
+        disabled=not a_importar or bool(sem_escolha) or not nome_ok,
+    ):
+        payload = payload_importacao(itens, ctx, legislacao)
+
+        resultado: dict = {}
+        _executar(
+            lambda: (resultado.update(repo.importar_legislacao_pdf(sb, payload)), _limpar_importacao_pdf()),
+            lambda: (
+                f"Importados {resultado['criterios']} critério(s) ({resultado['versoes']} nova(s) versão(ões)), "
+                f"{resultado['ensaios_criados']} ensaio(s) e {resultado['classes_criadas']} classe(s) novos. "
+                "Para conferir, envie o PDF de novo e escolha a legislação na lista."
+            ),
+            "regulatorio.pdf_importar",
+        )
+
+
+with aba_pdf:
+    st.caption(
+        "Envie o relatório 'Ensaios da Legislação' exportado do UltraLIMS (uma legislação, matriz e origem por "
+        "arquivo). Confira a prévia antes de importar. O arquivo não é guardado."
+    )
+    arquivo_pdf = st.file_uploader(
+        "PDF do UltraLIMS", type=["pdf"], key=f"pdf_arquivo_{st.session_state.get('pdf_leg_rodada', 0)}"
+    )
+    if arquivo_pdf is not None and (relatorio := _ler_pdf(arquivo_pdf)) is not None:
+        _importacao_pdf(relatorio)
 
 # ---------------- conversões ----------------
 with aba_conv:

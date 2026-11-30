@@ -296,6 +296,7 @@ pipeline/
   importacao.py        # preparar_importacao(bytes) -> Previa (etapas 1 a 6)         [pronto]
   coordenadas.py       # extrair_coordenada(), distancia_m(), comparar_com_ponto()   [pronto]
   vmp.py               # interpretar_vmp(texto) -> VmpInterpretado                    [pronto]
+  legislacao_pdf.py    # ler_relatorio_legislacao(), planejar_importacao() (UC12)    [pronto]
   unidades.py          # chave_unidade(), CatalogoUnidades                            [pronto]
   conformidade.py      # escolher_criterio(), avaliar()                               [pronto]
   parecer.py           # gerar_parecer(avaliacoes) -> (texto, conclusivo)

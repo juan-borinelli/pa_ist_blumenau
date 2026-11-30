@@ -401,6 +401,63 @@ select pg_temp.verifica('conversão é aprovada por quem está logado (não se f
    where u.sigla = 'ng/L') = '00000000-0000-0000-0000-000000000003');
 reset role;
 
+-- ---------------- importar_legislacao_pdf (UC12, migration 0020) ----------------
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('coordenador não importa legislação do PDF',
+  $q$select public.importar_legislacao_pdf('{"legislacao": {"nome_legislacao": "X"}, "criterios": []}')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+create temp table v_pdf as
+select public.importar_legislacao_pdf(jsonb_build_object(
+  'legislacao', jsonb_build_object('nome_legislacao', 'Portaria PDF 1/2026', 'data_inicio_vigencia', '2026-01-01'),
+  'classes', jsonb_build_array('ESPECIFICAÇÃO'),
+  'ensaios', jsonb_build_array(jsonb_build_object('codigo_ensaio', 'PDF-1', 'descricao', 'Ensaio do PDF',
+    'id_unidade', (select id_unidade from public.unidade_medida where sigla = 'mg/L'))),
+  'criterios', jsonb_build_array(
+    jsonb_build_object('codigo_ensaio', 'PDF-1', 'classe', null, 'id_unidade',
+      (select id_unidade from public.unidade_medida where sigla = 'mg/L'), 'tipo_limite', 'maximo',
+      'valor_max_permitido', '15', 'texto_vmp', 'até 15', 'vigencia_inicio', '2026-01-01'),
+    jsonb_build_object('codigo_ensaio', 'PDF-1', 'classe', 'ESPECIFICAÇÃO', 'id_unidade',
+      (select id_unidade from public.unidade_medida where sigla = 'mg/L'), 'tipo_limite', 'minimo',
+      'valor_min_permitido', '0.2', 'texto_vmp', 'mínimo de 0,2', 'vigencia_inicio', '2026-01-01'))
+)) as r;
+select pg_temp.verifica('gerente importa legislação nova do PDF com classe e ensaio novos',
+  (select r->>'criterios' = '2' and r->>'ensaios_criados' = '1' and r->>'classes_criadas' = '1' from v_pdf),
+  (select r::text from v_pdf));
+select pg_temp.verifica('ensaio do PDF entra pendente de revisão, sem avaliar conformidade, com a unidade',
+  (select situacao_cadastro = 'pendente_revisao' and not avalia_conformidade and id_unidade is not null
+   from public.ensaio where codigo_ensaio = 'PDF-1'));
+select pg_temp.verifica('critério com classe ligado à classe criada',
+  (select count(*) from public.criterio_regulatorio c join public.classe_legislacao cl using (id_classe)
+   where cl.nome_classe = 'ESPECIFICAÇÃO' and c.id_legislacao = (select (r->>'id_legislacao')::int from v_pdf)
+     and c.tipo_limite = 'minimo' and c.valor_min_permitido = 0.2) = 1);
+create temp table v_pdf2 as
+select public.importar_legislacao_pdf(jsonb_build_object(
+  'legislacao', jsonb_build_object('id_legislacao', (select (r->>'id_legislacao')::int from v_pdf)),
+  'criterios', jsonb_build_array(jsonb_build_object('codigo_ensaio', 'PDF-1', 'classe', null,
+    'id_unidade', (select id_unidade from public.unidade_medida where sigla = 'mg/L'), 'tipo_limite', 'maximo',
+    'valor_max_permitido', '10', 'texto_vmp', 'até 10', 'vigencia_inicio', '2027-01-01',
+    'id_criterio_anterior', (select c.id_criterio from public.criterio_regulatorio c join public.ensaio e using (id_ensaio)
+      where e.codigo_ensaio = 'PDF-1' and c.id_classe is null))))) as r;
+select pg_temp.verifica('reimportar com limite novo cria versão e encerra a anterior na véspera',
+  (select r->>'versoes' = '1' from v_pdf2)
+  and (select vigencia_fim = '2026-12-31' from public.criterio_regulatorio c join public.ensaio e using (id_ensaio)
+       where e.codigo_ensaio = 'PDF-1' and c.id_classe is null and c.valor_max_permitido = 15));
+select pg_temp.deve_falhar('não cria legislação com nome repetido',
+  $q$select public.importar_legislacao_pdf('{"legislacao": {"nome_legislacao": "Portaria PDF 1/2026"},
+     "criterios": []}')$q$);
+select pg_temp.deve_falhar('classe que não existe na legislação é recusada',
+  $q$select public.importar_legislacao_pdf(jsonb_build_object(
+     'legislacao', jsonb_build_object('nome_legislacao', 'Portaria PDF 2/2026'),
+     'criterios', jsonb_build_array(jsonb_build_object('codigo_ensaio', 'PDF-1', 'classe', 'Inexistente',
+       'id_unidade', 1, 'tipo_limite', 'maximo', 'valor_max_permitido', '1', 'texto_vmp', 'até 1',
+       'vigencia_inicio', '2026-01-01'))))$q$);
+select pg_temp.verifica('importação recusada não deixa legislação pela metade',
+  not exists (select 1 from public.legislacao where nome_legislacao = 'Portaria PDF 2/2026'));
+reset role;
+
 -- ---------------- contas (UC13, migration 0014) ----------------
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000009', 'convidado@ist.invalid');
 select pg_temp.como('00000000-0000-0000-0000-000000000002');
