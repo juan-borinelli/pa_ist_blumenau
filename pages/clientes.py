@@ -129,7 +129,9 @@ with aba_pontos:
         sel = st.dataframe(
             tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tab_pontos"
         )
-        atual = visiveis[sel.selection.rows[0]] if sel.selection.rows else None
+        atual = (
+            visiveis[sel.selection.rows[0]] if sel.selection.rows and sel.selection.rows[0] < len(visiveis) else None
+        )
         st.markdown(f"**{'Editar ' + atual['nome_ponto'] if atual else 'Novo ponto'}**")
         with st.form(f"form_ponto_{atual['id_ponto_coleta'] if atual else 'novo'}", clear_on_submit=atual is None):
             ids_cliente = list(nome_cliente)

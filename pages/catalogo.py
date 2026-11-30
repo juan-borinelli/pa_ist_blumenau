@@ -26,7 +26,8 @@ if aviso := st.session_state.pop("aviso_catalogo", None):
     st.success(aviso)
 
 
-def _executar(acao, mensagem: str, contexto: str) -> None:
+def _executar(acao, mensagem: str, contexto: str, limpar: str | None = None) -> None:
+    """limpar: chave de uma tabela cuja seleção deixa de valer depois de gravar (a linha pode sair da lista)."""
     try:
         resultado = acao()
     except ErroNegocio as e:
@@ -37,6 +38,8 @@ def _executar(acao, mensagem: str, contexto: str) -> None:
         st.session_state["aviso_catalogo"] = mensagem.replace(
             "{resultado}", str(resultado)
         )  # texto digitado pode ter {}
+        if limpar:
+            st.session_state.pop(limpar, None)
         st.rerun()
 
 
@@ -94,10 +97,11 @@ with aba_ensaios:
     selecao = st.dataframe(
         tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="cat_tabela"
     )
-    if not selecao.selection.rows:
+    linha = selecao.selection.rows[0] if selecao.selection.rows else None
+    if linha is None or linha >= len(visiveis):
         st.caption("Selecione um ensaio na tabela para revisar.")
     else:
-        e = visiveis[selecao.selection.rows[0]]
+        e = visiveis[linha]
         st.markdown(f"**Ensaio {e['codigo_ensaio']}**")
         with st.form(f"revisar_{e['id_ensaio']}"):
             descricao = st.text_input("Descrição", e["descricao"], max_chars=200)
@@ -139,6 +143,7 @@ with aba_ensaios:
                     lambda: repo.revisar_ensaio(sb, e["id_ensaio"], revisao),
                     f"Ensaio {e['codigo_ensaio']} salvo. Pendências fechadas: {{resultado}}.",
                     "catalogo.revisar",
+                    limpar="cat_tabela",
                 )
 
 # ---------------- unidades ----------------
