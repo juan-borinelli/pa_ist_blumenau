@@ -152,6 +152,14 @@ def encerrar_criterio(sb: Client, id_criterio: int, fim: date) -> None:
     executar(sb.table("criterio_regulatorio").update({"vigencia_fim": fim.isoformat()}).eq("id_criterio", id_criterio))
 
 
+def importar_legislacao_pdf(sb: Client, payload: dict[str, Any]) -> dict[str, Any]:
+    """Grava a prévia do PDF numa transação (migration 0020). Devolve as contagens."""
+    exigir_permissao("regulatorio.editar")
+    if not payload.get("criterios"):
+        raise ErroNegocio("Nenhum critério para importar.")
+    return executar(sb.rpc("importar_legislacao_pdf", {"p": payload})).data
+
+
 def criar_conversao(sb: Client, origem: int, destino: int, fator_texto: str) -> Decimal:
     """valor_destino = valor_origem × fator. O banco grava quem aprovou (sempre quem está logado)."""
     exigir_permissao("regulatorio.editar")

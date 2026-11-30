@@ -5,7 +5,7 @@ Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras 
 ## 1. Banco (Supabase)
 
 - [x] **Projeto novo para produção**, na região **São Paulo (sa-east-1)**. O projeto de desenvolvimento está nos EUA e tem dados fictícios: não reaproveitar.
-- [x] `supabase link` no projeto novo e `supabase db push` (aplica as 19 migrations em ordem).
+- [x] `supabase link` no projeto novo e `supabase db push` (aplica as migrations em ordem: 19 em 24/11; a 20ª, importação de legislação por PDF, em 29/11).
 - [x] Rodar `supabase/seed.sql` (cargos, permissões, configuração, regras de correlação) e `supabase/seed_ensaios.sql` (catálogo de ensaios a revisar).
 - [x] **Não rodar `supabase/seed_demo.sql`.** Se, por exceção, o projeto de desenvolvimento for promovido, apagar antes os dados do seed_demo (clientes, pontos, lotes e amostras fictícios) e os usuários de teste.
 - [x] Conferir o job de limpeza (A10): `select jobname, schedule, active from cron.job;` deve mostrar `ist-limpeza-diaria`, `0 6 * * *`, ativo. Depois do primeiro dia, a UC14 mostra o evento "limpeza automática".

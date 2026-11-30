@@ -26,6 +26,19 @@ def hash_sha256(conteudo: bytes) -> str:
     return hashlib.sha256(conteudo).hexdigest()
 
 
+_ASSINATURA_PDF = b"%PDF-"
+
+
+def validar_pdf(conteudo: bytes, nome_arquivo: str) -> None:
+    """Confere extensão, tamanho e assinatura antes de abrir. O limite de páginas fica em legislacao_pdf."""
+    if not nome_arquivo.lower().endswith(".pdf"):
+        raise ArquivoInvalido("Envie o relatório 'Ensaios da Legislação' em PDF, exportado do UltraLIMS.")
+    if len(conteudo) > TAMANHO_MAXIMO:
+        raise ArquivoInvalido("Arquivo maior que 10 MB.")
+    if not conteudo.startswith(_ASSINATURA_PDF):
+        raise ArquivoInvalido("O arquivo não é um PDF válido.")
+
+
 def validar_xlsx(conteudo: bytes, nome_arquivo: str) -> Workbook:
     """Confere tamanho, extensão, assinatura ZIP, tamanho descompactado e macro; abre só leitura e só valores."""
     if not nome_arquivo.lower().endswith(".xlsx"):

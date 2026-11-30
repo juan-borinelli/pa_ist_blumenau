@@ -98,6 +98,7 @@ Versão de 21/11/2026. Substitui o diagrama geral antigo ("Diagrama Neon") e os 
 - Mudança de limite cria nova versão por vigência; nunca edita um critério já usado.
 - Cadastra conversões de unidade permitidas para comparação (ex.: µg/L → mg/L), se o IST aprovar (ver `04-pipeline.md`, problema 1).
 - Avisa quando o mesmo analito tem limites diferentes na mesma legislação, classe e matriz.
+- Importa a legislação do PDF "Ensaios da Legislação" do UltraLIMS (uma legislação + matriz + origem por arquivo): prévia linha a linha (novo, igual, nova versão, conflito, sem limite, bloqueado) e gravação atômica. Ensaios fora do catálogo entram pendentes de revisão (UC10).
 - Permissão: `regulatorio.editar`.
 
 **UC13 Administrar usuários e cargos**
