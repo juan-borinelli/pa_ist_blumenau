@@ -16,6 +16,8 @@ ROTULO_ACAO = {
     "EXPORT": "exportou",
     "ACESSO_NEGADO": "acesso negado",
     "IMPORT_PREVIA": "pré-visualizou importação",
+    "SENHA_ALTERADA": "alterou a própria senha",
+    "SENHA_REDEFINIDA": "redefiniu a senha pelo código do e-mail",
     "LIMPEZA": "limpeza automática (A10)",
 }
 

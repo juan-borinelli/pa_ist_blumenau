@@ -23,6 +23,7 @@ Versão de 21/11/2026. Substitui o diagrama geral antigo ("Diagrama Neon") e os 
 **UC01 Autenticar-se** (todos os cargos)
 - Login por e-mail e senha (Supabase Auth). Bloqueio por 15 min após 5 falhas. Expira após 30 min sem uso ou 10 h de sessão.
 - Não há cadastro público: contas só por convite (UC13).
+- Esqueci minha senha: na tela de login, a pessoa informa o e-mail e recebe um código de 6 dígitos (vale 15 min). A mensagem é a mesma exista a conta ou não. Código errado conta como tentativa de login (5 falhas bloqueiam por 15 min). Com o código certo, grava a nova senha (mínimo 10), registra `SENHA_REDEFINIDA` na auditoria, encerra o bloqueio e volta ao login.
 - Permissão: nenhuma (pré-condição de todos os outros).
 
 **UC02 Importar lote de resultados**

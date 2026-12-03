@@ -54,7 +54,24 @@ reset role;
 set role anon;
 select public.registrar_falha_login('Alvo@IST.invalid') from generate_series(1, 5);
 select pg_temp.verifica('bloqueia após 5 falhas (e-mail sem diferenciar maiúsculas)', public.login_bloqueado('alvo@ist.invalid'));
+select pg_temp.deve_falhar('anon não registra senha redefinida', 'select public.registrar_senha_redefinida()');
 reset role;
+
+-- ---------------- esqueci minha senha ----------------
+set role anon;
+select public.registrar_falha_login('tecnico@ist.invalid') from generate_series(1, 5);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select public.registrar_senha_redefinida();
+select public.registrar_evento('SENHA_ALTERADA', 'usuario');
+select pg_temp.deve_falhar('app não forja SENHA_REDEFINIDA pelo registrar_evento',
+  $q$select public.registrar_evento('SENHA_REDEFINIDA', 'usuario')$q$);
+reset role;
+select pg_temp.verifica('senha redefinida pelo código encerra o bloqueio', not public.login_bloqueado('tecnico@ist.invalid'));
+select pg_temp.verifica('auditoria registra SENHA_REDEFINIDA e SENHA_ALTERADA',
+  exists (select 1 from public.auditoria where acao = 'SENHA_REDEFINIDA' and id_usuario = '00000000-0000-0000-0000-000000000001')
+  and exists (select 1 from public.auditoria where acao = 'SENHA_ALTERADA' and id_usuario = '00000000-0000-0000-0000-000000000001'));
 
 -- ---------------- inativo ----------------
 select pg_temp.como('00000000-0000-0000-0000-000000000004');

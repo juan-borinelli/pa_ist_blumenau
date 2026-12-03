@@ -4,12 +4,15 @@ Regras em docs/05-seguranca.md:
 - cliente Supabase por sessão em st.session_state["_sb"], com a chave publishable;
 - identidade em st.session_state["_auth"] (nenhum widget usa key começando com "_");
 - expira com 30 min sem uso ou 10 h desde o login;
-- força bruta: login_bloqueado / registrar_falha_login / registrar_login_sucesso, mensagem única.
+- força bruta: login_bloqueado / registrar_falha_login / registrar_login_sucesso, mensagem única;
+- "Esqueci minha senha": código de 6 dígitos por e-mail (verify_otp type recovery), mensagem neutra
+  no envio e o mesmo bloqueio de 5 tentativas na conferência do código.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -24,6 +27,7 @@ INATIVIDADE_MAXIMA = timedelta(minutes=30)
 DURACAO_MAXIMA = timedelta(hours=10)
 MSG_LOGIN_INVALIDO = "E-mail ou senha inválidos. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
 MSG_SEM_ACESSO = "Sua conta não tem acesso ao sistema. Procure o Gerente técnico."
+MSG_CODIGO_INVALIDO = "Código inválido ou expirado. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
 
 
 # ---------------------------------------------------------------------------
@@ -55,6 +59,23 @@ def erros_nova_senha(atual: str, nova: str, confirmacao: str) -> list[str]:
         erros.append(f"A nova senha precisa ter pelo menos {TAMANHO_MINIMO_SENHA} caracteres.")
     if nova == atual:
         erros.append("A nova senha precisa ser diferente da atual.")
+    if nova != confirmacao:
+        erros.append("A confirmação não confere com a nova senha.")
+    return erros
+
+
+def normalizar_codigo(texto: str) -> str:
+    """O código pode vir colado do e-mail com espaços ou hífen ('123 456', '123-456')."""
+    return re.sub(r"[\s-]", "", texto)
+
+
+def erros_redefinicao(codigo: str, nova: str, confirmacao: str) -> list[str]:
+    erros = []
+    # O Supabase manda 6 dígitos por padrão; aceita até 10 se o painel mudar o tamanho do código
+    if not re.fullmatch(r"\d{6,10}", normalizar_codigo(codigo)):
+        erros.append("Digite o código de 6 dígitos que chegou no e-mail.")
+    if len(nova) < TAMANHO_MINIMO_SENHA:
+        erros.append(f"A nova senha precisa ter pelo menos {TAMANHO_MINIMO_SENHA} caracteres.")
     if nova != confirmacao:
         erros.append("A confirmação não confere com a nova senha.")
     return erros
@@ -184,7 +205,62 @@ def alterar_senha(atual: str, nova: str, confirmacao: str) -> str | None:
         log.warning("troca de senha recusada pelo Supabase usuario=%s codigo=%s", auth["id"], getattr(e, "code", ""))
         return "O Supabase recusou a nova senha. Use uma senha mais longa, com letras e números."
     log.info("senha alterada usuario=%s", auth["id"])
+    try:
+        sb.rpc("registrar_evento", {"p_acao": "SENHA_ALTERADA", "p_entidade": "usuario"}).execute()
+    except Exception:  # a senha já mudou: falha na auditoria não vira erro na tela
+        log.exception("falha ao registrar SENHA_ALTERADA usuario=%s", auth["id"])
     return None
+
+
+# ---------------------------------------------------------------------------
+# Esqueci minha senha (antes do login)
+# ---------------------------------------------------------------------------
+def enviar_codigo(email: str) -> None:
+    """Pede ao Supabase o e-mail com o código. Nunca diz se a conta existe (a tela mostra sempre a mesma mensagem)."""
+    try:
+        cliente().auth.reset_password_for_email(email.strip())
+    except AuthApiError as e:  # limite de envio, por exemplo; a resposta continua neutra
+        log.warning("envio do código de redefinição recusado codigo=%s", getattr(e, "code", ""))
+
+
+def redefinir_senha(email: str, codigo: str, nova: str, confirmacao: str) -> str | None:
+    """Confere o código (conta como tentativa de login) e grava a nova senha. Devolve a mensagem de erro ou None."""
+    if erros := erros_redefinicao(codigo, nova, confirmacao):
+        return " ".join(erros)
+    sb = cliente()
+    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
+        log.info("redefinição bloqueada por excesso de tentativas")
+        return MSG_CODIGO_INVALIDO
+    try:
+        resposta = sb.auth.verify_otp({"email": email, "token": normalizar_codigo(codigo), "type": "recovery"})
+    except AuthApiError:
+        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
+        return MSG_CODIGO_INVALIDO
+    id_usuario = resposta.user.id if resposta.user else "?"
+    try:
+        try:
+            sb.auth.update_user({"password": nova})
+        except AuthApiError as e:
+            log.warning("nova senha recusada na redefinição usuario=%s codigo=%s", id_usuario, getattr(e, "code", ""))
+            if getattr(e, "code", "") == "same_password":
+                return "A nova senha precisa ser diferente da anterior. Peça um novo código e tente de novo."
+            return (
+                "O Supabase recusou a nova senha. Use uma senha mais longa, com letras e números, "
+                "e peça um novo código."
+            )
+        log.info("senha redefinida pelo código usuario=%s", id_usuario)
+        try:
+            sb.rpc("registrar_senha_redefinida").execute()
+        except Exception:  # a senha já mudou: falha na auditoria não vira erro na tela
+            log.exception("falha ao registrar SENHA_REDEFINIDA usuario=%s", id_usuario)
+        return None
+    finally:
+        # O código abre uma sessão no Supabase; ela não vira login no app: a pessoa entra de novo com a senha nova
+        try:
+            sb.auth.sign_out()
+        except Exception:
+            log.exception("falha ao encerrar a sessão da redefinição usuario=%s", id_usuario)
+        st.session_state.pop("_sb", None)
 
 
 def _encerrar() -> None:
@@ -205,23 +281,85 @@ def sair() -> None:
     st.rerun()
 
 
+def _tela_recuperacao(rec: dict[str, str]) -> None:
+    """Esqueci minha senha: 1) e-mail; 2) código + nova senha. Estado em st.session_state["_recuperacao"]."""
+    st.subheader("Redefinir senha")
+    if "email" not in rec:
+        st.caption("Informe o e-mail da sua conta. Vamos enviar um código de 6 dígitos para você criar uma senha nova.")
+        with st.form("form_recuperar", clear_on_submit=True):
+            email = st.text_input("E-mail", autocomplete="username")
+            enviado = st.form_submit_button("Enviar código", type="primary")
+        if enviado and email.strip():
+            try:
+                enviar_codigo(email)
+            except Exception as e:
+                tratar_erro(e, "senha.recuperar")
+                return
+            rec["email"] = email.strip()
+            st.rerun()
+    else:
+        st.info(
+            f"Se **{rec['email']}** estiver cadastrado, enviamos um código de 6 dígitos. Ele vale por 15 minutos. "
+            "Confira também a caixa de spam."
+        )
+        with st.form("form_redefinir", clear_on_submit=True):
+            codigo = st.text_input("Código do e-mail", max_chars=12, autocomplete="one-time-code")
+            nova = st.text_input("Nova senha (pelo menos 10 caracteres)", type="password", autocomplete="new-password")
+            confirmacao = st.text_input("Repita a nova senha", type="password", autocomplete="new-password")
+            enviado = st.form_submit_button("Redefinir senha", type="primary")
+        if enviado:
+            try:
+                erro = redefinir_senha(rec["email"], codigo, nova, confirmacao)
+            except Exception as e:
+                tratar_erro(e, "senha.redefinir")
+                return
+            if erro:
+                st.error(erro)
+            else:
+                st.session_state.pop("_recuperacao", None)
+                st.session_state["aviso_login"] = "Senha redefinida. Entre com a nova senha."
+                st.rerun()
+        col1, col2 = st.columns(2)
+        if col1.button("Reenviar código", type="tertiary", icon=":material/refresh:"):
+            try:
+                enviar_codigo(rec["email"])
+            except Exception as e:
+                tratar_erro(e, "senha.recuperar")
+            else:
+                st.toast("Pedido de novo código enviado. Aguarde 1 minuto entre um pedido e outro.")
+        if col2.button("Usar outro e-mail", type="tertiary", icon=":material/alternate_email:"):
+            rec.pop("email", None)
+            st.rerun()
+    if st.button("Voltar para o login", type="tertiary", icon=":material/arrow_back:"):
+        st.session_state.pop("_recuperacao", None)
+        st.rerun()
+
+
 def tela_login() -> None:
     """Página única de quem não está logado."""
     st.title("Motor de Conformidade IST Blumenau")
     if aviso := st.session_state.pop("aviso_login", None):
         st.info(aviso)
+    if (rec := st.session_state.get("_recuperacao")) is not None:
+        _tela_recuperacao(rec)
+        return
     with st.form("form_login", clear_on_submit=True):
         email = st.text_input("E-mail", autocomplete="username")
         senha = st.text_input("Senha", type="password", autocomplete="current-password")
         enviado = st.form_submit_button("Entrar", type="primary")
+    mensagem = st.container()  # erro do login logo abaixo do formulário, acima do "Esqueci minha senha"
+    if st.button("Esqueci minha senha", type="tertiary", icon=":material/lock_reset:"):
+        st.session_state["_recuperacao"] = {}
+        st.rerun()
     if not enviado:
         return
-    try:
-        erro = entrar(email, senha)
-    except Exception as e:
-        tratar_erro(e, "login")
-        return
-    if erro:
-        st.error(erro)
-    else:
-        st.rerun()
+    with mensagem:
+        try:
+            erro = entrar(email, senha)
+        except Exception as e:
+            tratar_erro(e, "login")
+            return
+        if erro:
+            st.error(erro)
+        else:
+            st.rerun()

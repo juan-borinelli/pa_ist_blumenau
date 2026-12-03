@@ -11,6 +11,8 @@ Resumo operacional do documento de arquitetura de 20/11/2026 (revisão completa,
 | Expiração | 30 min sem uso ou 10 h desde o login, checado no topo de cada rerun |
 | Logout | `sign_out()` + `st.session_state.clear()` + `st.rerun()` |
 | Força bruta | Antes do login: `rpc('login_bloqueado')`. Falha: `rpc('registrar_falha_login')`. Sucesso: `rpc('registrar_login_sucesso')`. Mensagem única "e-mail ou senha inválidos" |
+| Esqueci minha senha | Código de 6 dígitos por e-mail (`reset_password_for_email` + `verify_otp` type `recovery`), não link: o Streamlit não lê o token depois do `#`. Envio com mensagem neutra (não revela se a conta existe). Antes de conferir: `login_bloqueado`; código errado: `registrar_falha_login`. Depois de gravar: `registrar_senha_redefinida()` (encerra o bloqueio, auditoria `SENHA_REDEFINIDA`) e `sign_out()`: a sessão aberta pelo código não vira login no app |
+| Troca de senha logado | Confere a senha atual (conta como tentativa); auditoria `SENHA_ALTERADA` |
 | Cadastro público | Desligado no painel do Supabase; contas por convite (UC13) |
 | Persistência após F5 | Não no MVP (evita refresh token em cookie legível por JavaScript) |
 | MFA | Evolução, para nível 3 |
