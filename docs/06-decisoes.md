@@ -62,6 +62,8 @@
 | 21/11/2026 | Mudança de limite só por "Nova versão" (`nova_versao_criterio`: encerra na véspera e cria outro); não há edição de critério pela tela | Critério já usado não muda (regra do banco) e o histórico fica legível |
 | 21/11/2026 | `limite_conflitante` no UC12 é aviso com confirmação explícita, não pendência | `pendencia_importacao` exige lote; o cadastro não tem lote |
 | 21/11/2026 | Conversão de unidade: o banco grava como aprovador quem está logado (trigger) | Não se forja aprovador |
+| 03/12/2026 | "Esqueci minha senha" por código de 6 dígitos no e-mail (modelo Reset Password com `{{ .Token }}`), validade de 15 min, mesmo bloqueio de 5 tentativas do login; sucesso encerra o bloqueio e vai para a auditoria (migration `20261203000100`) | Link de recuperação volta com o token depois do `#`, que o Streamlit não lê; código evita isso sem página extra |
+| 03/12/2026 | E-mail do Auth por SMTP próprio: conta Gmail dedicada ao projeto com senha de app (dev); remetente do domínio do IST fica como pendência de produção | O Supabase só edita modelos de e-mail com SMTP próprio, e o e-mail padrão só entrega para membros do projeto |
 
 ## Perguntas em aberto para o IST
 

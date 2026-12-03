@@ -18,7 +18,9 @@ Passo a passo para colocar o app no ar com dados reais do IST. Resume as regras 
 - [x] Senha mínima de 10 caracteres (igual à tela "Alterar minha senha"). Se o plano permitir, ligar a proteção contra senhas vazadas (não habilitou no plano gratuito).
 - [x] Criar o primeiro Gerente técnico (Create new user + Auto Confirm, senha provisória) e cadastrá-lo em `usuario` com cargo 3. Os demais entram pela UC13.
 - [x] Site URL e Redirect URLs com o endereço público do app (pré-requisito do convite por e-mail, que hoje está adiado).
-- [ ] SMTP próprio (o e-mail padrão do Supabase tem limite baixo por hora), quando o convite por e-mail entrar.
+- [ ] **SMTP próprio, obrigatório para o "Esqueci minha senha" funcionar para o IST.** O e-mail padrão do Supabase só entrega para endereços da equipe do projeto no painel e tem limite baixo por hora. Sem SMTP próprio o painel também não deixa editar os modelos de e-mail. Configurar em Authentication > Emails > SMTP Settings. No desenvolvimento (03/12/2026): conta Gmail dedicada ao projeto, com verificação em duas etapas e **senha de app** (`smtp.gmail.com`, porta 465, limite do Google de ~500 e-mails/dia); nunca a senha de uma conta pessoal. Ideal na produção: remetente do domínio do SENAI/IST (depende da TI deles). Também é pré-requisito do convite por e-mail.
+- [ ] Modelo **Reset Password** (Authentication > Emails > Templates) com o código `{{ .Token }}` no lugar do link `{{ .ConfirmationURL }}`, em português.
+- [ ] Email OTP Length = 6 e Email OTP Expiration = 900 s (15 min), em Authentication > Sign In / Providers > Email.
 
 ## 3. App (Streamlit Community Cloud)
 

@@ -77,3 +77,95 @@ def test_nova_senha_valida():
     from login import erros_nova_senha
 
     assert erros_nova_senha("velha-senha-1", "nova-senha-123", "nova-senha-123") == []
+
+
+# ---------------------------------------------------------------------------
+# Esqueci minha senha
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(("texto", "esperado"), [("123456", "123456"), (" 123 456 ", "123456"), ("123-456", "123456")])
+def test_normalizar_codigo(texto, esperado):
+    from login import normalizar_codigo
+
+    assert normalizar_codigo(texto) == esperado
+
+
+@pytest.mark.parametrize(
+    ("codigo", "nova", "confirmacao", "erro"),
+    [
+        ("12345", "nova-senha-123", "nova-senha-123", "código de 6 dígitos"),
+        ("12a456", "nova-senha-123", "nova-senha-123", "código de 6 dígitos"),
+        ("", "nova-senha-123", "nova-senha-123", "código de 6 dígitos"),
+        ("123456", "curta", "curta", "pelo menos 10"),
+        ("123456", "nova-senha-123", "nova-senha-124", "confirmação"),
+    ],
+)
+def test_erros_redefinicao(codigo, nova, confirmacao, erro):
+    from login import erros_redefinicao
+
+    assert any(erro in e for e in erros_redefinicao(codigo, nova, confirmacao))
+
+
+def test_redefinicao_valida():
+    from login import erros_redefinicao
+
+    assert erros_redefinicao("123 456", "nova-senha-123", "nova-senha-123") == []
+
+
+def _cliente_falso(bloqueado=False, codigo_ok=True):
+    from unittest.mock import MagicMock
+
+    from supabase import AuthApiError
+
+    sb = MagicMock()
+    sb.rpc.return_value.execute.return_value.data = bloqueado
+    if not codigo_ok:
+        sb.auth.verify_otp.side_effect = AuthApiError("Token has expired or is invalid", 403, "otp_expired")
+    return sb
+
+
+def _rpcs(sb):
+    return [c.args[0] for c in sb.rpc.call_args_list]
+
+
+def test_redefinir_senha_bloqueado_nao_confere_codigo(monkeypatch):
+    import login
+
+    sb = _cliente_falso(bloqueado=True)
+    monkeypatch.setattr(login, "cliente", lambda: sb)
+    assert login.redefinir_senha("a@b.c", "123456", "nova-senha-123", "nova-senha-123") == login.MSG_CODIGO_INVALIDO
+    sb.auth.verify_otp.assert_not_called()
+
+
+def test_redefinir_senha_codigo_errado_conta_tentativa(monkeypatch):
+    import login
+
+    sb = _cliente_falso(codigo_ok=False)
+    monkeypatch.setattr(login, "cliente", lambda: sb)
+    assert login.redefinir_senha("a@b.c", "123456", "nova-senha-123", "nova-senha-123") == login.MSG_CODIGO_INVALIDO
+    assert "registrar_falha_login" in _rpcs(sb)
+    sb.auth.update_user.assert_not_called()
+
+
+def test_redefinir_senha_ok_grava_audita_e_sai(monkeypatch):
+    import login
+
+    sb = _cliente_falso()
+    monkeypatch.setattr(login, "cliente", lambda: sb)
+    assert login.redefinir_senha("a@b.c", "123 456", "nova-senha-123", "nova-senha-123") is None
+    sb.auth.verify_otp.assert_called_once_with({"email": "a@b.c", "token": "123456", "type": "recovery"})
+    sb.auth.update_user.assert_called_once_with({"password": "nova-senha-123"})
+    assert "registrar_senha_redefinida" in _rpcs(sb)
+    sb.auth.sign_out.assert_called_once()
+
+
+def test_redefinir_senha_recusada_tambem_sai(monkeypatch):
+    from supabase import AuthApiError
+
+    import login
+
+    sb = _cliente_falso()
+    sb.auth.update_user.side_effect = AuthApiError("same", 422, "same_password")
+    monkeypatch.setattr(login, "cliente", lambda: sb)
+    assert "diferente da anterior" in login.redefinir_senha("a@b.c", "123456", "nova-senha-123", "nova-senha-123")
+    assert "registrar_senha_redefinida" not in _rpcs(sb)
+    sb.auth.sign_out.assert_called_once()
