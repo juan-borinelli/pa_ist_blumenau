@@ -2,7 +2,7 @@
 
 Versão de 21/11/2026. Ponto de partida: `Dicionario_de_Dados_conformidade.pdf` (fonte oficial; o modelo conceitual que o gerou se perdeu). Sobre ele foram aplicados os ajustes da revisão de 20/11 e o escopo dos casos de uso v2.
 
-O schema físico está em `supabase/migrations/` (8 arquivos, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 42 cenários de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
+O schema físico está em `supabase/migrations/` (21 arquivos em 03/12/2026, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 114 verificações de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
 
 ## Convenções
 
