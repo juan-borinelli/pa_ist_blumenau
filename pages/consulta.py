@@ -11,7 +11,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br  # noqa: E402
+from formatos import data_br, numero_br, numero_calculado_br  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import consulta as repo  # noqa: E402
 from telas import ROTULO_CONCLUSIVO, cliente_ponto, mostrar_vereditos  # noqa: E402
@@ -110,10 +110,12 @@ if dados["alertas"]:
     codigo_ensaio = {r["id_resultado"]: r["ensaio"]["codigo_ensaio"] for r in dados["resultados"]}
     st.markdown("**Alertas de desvio histórico**")
     for a in dados["alertas"]:
+        valor_alerta = Decimal(str(a["valor"]))
         st.warning(
-            f"Ensaio {codigo_ensaio.get(a['id_resultado'], '')}: {numero_br(Decimal(str(a['valor'])))} acima do "
-            f"limite de alerta {numero_br(Decimal(str(a['limite_alerta'])))} (média "
-            f"{numero_br(Decimal(str(a['media'])))}, {a['n_historico']} resultados) · {a['status_alerta']}"
+            f"Ensaio {codigo_ensaio.get(a['id_resultado'], '')}: {numero_br(valor_alerta)} acima do "
+            f"limite de alerta {numero_calculado_br(Decimal(str(a['limite_alerta'])), valor_alerta)} (média "
+            f"{numero_calculado_br(Decimal(str(a['media'])), valor_alerta)}, {a['n_historico']} resultados) · "
+            f"{a['status_alerta']}"
         )
 
 rel = dados["relatorio"]

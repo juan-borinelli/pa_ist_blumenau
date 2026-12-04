@@ -13,7 +13,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br  # noqa: E402
+from formatos import data_br, numero_br, numero_calculado_br  # noqa: E402
 from pipeline.historico import faixa_de_alerta, pontos_do_grafico, serie_para_estatistica, tendencia  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import historico as repo  # noqa: E402
@@ -128,8 +128,8 @@ if limites_unidade:
     legenda.append("linha vermelha tracejada: limite legal das legislações padrão do ponto")
 if faixa:
     legenda.append(
-        f"linha laranja: faixa de alerta {numero_br(limite_alerta.quantize(Decimal('0.01')))} "
-        f"(média {numero_br(media.quantize(Decimal('0.01')))}, k = {numero_br(params.k)}, "
+        f"linha laranja: faixa de alerta {numero_calculado_br(limite_alerta, serie[-1][1])} "
+        f"(média {numero_calculado_br(media, serie[-1][1])}, k = {numero_br(params.k)}, "
         f"últimos {min(len(serie), params.maximo)} resultados aprovados)"
     )
 else:

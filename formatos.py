@@ -32,6 +32,18 @@ def numero_br(valor: object) -> str:
     return str(valor)
 
 
+def numero_calculado_br(valor: Decimal, referencia: Decimal | None = None) -> str:
+    """Média, desvio, limite de alerta: arredonda só na exibição, com as casas da medição de referência.
+
+    O cálculo em Decimal guarda até 28 dígitos ('1,2968210510118965'); na tela basta a precisão do
+    resultado medido (mínimo 2 casas, máximo 6), para '0,005 mg/L' não virar '0,01'.
+    """
+    casas = 2
+    if referencia is not None and referencia.is_finite():
+        casas = min(max(casas, -int(referencia.as_tuple().exponent)), 6)
+    return numero_br(valor.quantize(Decimal(1).scaleb(-casas)))
+
+
 def interpretacao(operador: object, valor: object, texto: object) -> str:
     """'<' + 0,50 -> '< 0,50'; '=' + 7,2 -> '7,2'; texto qualitativo como está."""
     if texto:
