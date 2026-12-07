@@ -1,0 +1,15 @@
+# Atualizações de segurança e de versão (repositório público desde 04/12/2026).
+# As actions ficam fixadas por SHA no ci.yml; o Dependabot abre PR quando sai versão nova.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly
+  - package-ecosystem: uv
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5

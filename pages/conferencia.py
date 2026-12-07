@@ -9,7 +9,7 @@ from decimal import Decimal  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br  # noqa: E402
+from formatos import data_br, numero_br, numero_calculado_br  # noqa: E402
 from pipeline.correlacao import ResultadoCorrelacao, checar  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
@@ -152,10 +152,12 @@ if dados["alertas"]:
     st.markdown("**Alertas de desvio histórico**")
     st.caption("Resultado acima de média + k × desvio padrão do histórico do ponto. Registre a ciência.")
 for alerta in dados["alertas"]:
+    valor_alerta = Decimal(str(alerta["valor"]))
     texto = (
-        f"Ensaio {codigo_ensaio.get(alerta['id_resultado'], '')}: {numero_br(Decimal(str(alerta['valor'])))} acima do "
-        f"limite de alerta {numero_br(Decimal(str(alerta['limite_alerta'])))} (média "
-        f"{numero_br(Decimal(str(alerta['media'])))}, {alerta['n_historico']} resultados; {alerta['regra']})"
+        f"Ensaio {codigo_ensaio.get(alerta['id_resultado'], '')}: {numero_br(valor_alerta)} acima do "
+        f"limite de alerta {numero_calculado_br(Decimal(str(alerta['limite_alerta'])), valor_alerta)} (média "
+        f"{numero_calculado_br(Decimal(str(alerta['media'])), valor_alerta)}, {alerta['n_historico']} resultados; "
+        f"{alerta['regra']})"
     )
     if alerta["status_alerta"] == "ciente":
         st.info(f"{texto} · ciente em {data_br(alerta['ciente_em'], com_hora=True)}. {alerta['observacao'] or ''}")
