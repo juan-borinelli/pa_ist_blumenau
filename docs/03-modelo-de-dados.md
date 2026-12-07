@@ -2,7 +2,7 @@
 
 Versão de 21/11/2026. Ponto de partida: `Dicionario_de_Dados_conformidade.pdf` (fonte oficial; o modelo conceitual que o gerou se perdeu). Sobre ele foram aplicados os ajustes da revisão de 20/11 e o escopo dos casos de uso v2.
 
-O schema físico está em `supabase/migrations/` (21 arquivos em 03/12/2026, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 114 verificações de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
+O schema físico está em `supabase/migrations/` (22 arquivos em 05/12/2026, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 142 verificações de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
 
 ## Convenções
 
@@ -119,11 +119,16 @@ erDiagram
 | Quem conferiu e quem aprovou são preenchidos pelo banco | `fn_relatorio_regras` ignora valores enviados pelo app |
 | Parecer final só muda com `parecer.alterar` (nível 3) e entra no histórico | `fn_relatorio_regras`, `fn_relatorio_historico` |
 | Relatório aprovado e resultados da amostra aprovada são imutáveis | `fn_relatorio_regras`, `fn_amostra_congelada` |
+| Resultado só é incluído, alterado ou apagado com a amostra `importada` (antes da liberação) | `fn_resultado_editavel` |
+| Amostra nasce `importada`; o status dela acompanha o relatório; depois da liberação os dados não mudam | `fn_amostra_fluxo` |
+| Relatório só nasce `em_conferencia`, no lote liberado, sem conferente nem aprovador | `fn_relatorio_insere` |
 | Legislações e avaliações só mudam durante a conferência | `fn_exige_em_conferencia` |
 | Critério já usado não muda o limite; só a vigência | `fn_criterio_imutavel` |
 | Duas vigências do mesmo critério não se sobrepõem | Restrição `exclude using gist` |
 | Ninguém muda o próprio cargo nem se desativa | `fn_usuario_regras` |
-| Pendência só é resolvida por quem tem o nível exigido | `fn_pendencia_regras` |
+| Pendência só é resolvida por quem tem o nível exigido; não muda de lote, amostra nem texto | `fn_pendencia_regras` |
+| Bloqueio e nível da pendência vêm do tipo, não do app; ensaio novo sempre abre `ensaio_desconhecido` | `regra_pendencia`, `fn_pendencia_insere`, `gravar_lote` |
+| Evento de auditoria só de usuário ativo; `EXPORT` exige `relatorio.exportar` | `registrar_evento` |
 | Vínculo registra quem vinculou; ponto só muda antes da liberação | `fn_amostra_vinculo` |
 | Auditoria não pode ser alterada nem apagada | Privilégios revogados |
 

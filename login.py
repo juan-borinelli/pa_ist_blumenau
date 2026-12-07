@@ -268,8 +268,12 @@ def _encerrar() -> None:
     sb = st.session_state.get("_sb")
     auth = usuario_logado()
     if sb is not None and auth is not None:
+        # separados: falha na auditoria (ex.: conta desativada no meio da sessão) não pode pular o sign_out
         try:
             sb.rpc("registrar_evento", {"p_acao": "LOGOUT", "p_entidade": "usuario"}).execute()
+        except Exception:
+            log.exception("falha ao registrar LOGOUT usuario=%s", auth["id"])
+        try:
             sb.auth.sign_out()
         except Exception:
             log.exception("falha no logout usuario=%s", auth["id"])

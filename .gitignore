@@ -16,6 +16,28 @@ wheels/
 .streamlit/secrets.toml
 .env.*
 *.pem
+# --- 05/12/2026: repositório público ---
+# chaves e credenciais, inclusive as públicas (URL do projeto, chave publishable, ref do projeto):
+# ficam só em .streamlit/secrets.toml local e no gerenciador de secrets do Streamlit Cloud
+secrets.toml
+!secrets.toml.example
+*.key
+*.p12
+*.pfx
+*.jks
+service-account*.json
+credentials*.json
+supabase/.env
+supabase/config.toml
+.mcp.json
+.claude/settings.local.json
+.devcontainer/
+# entregas e documentos gerados (podem conter dado real ou captura de tela)
+entrega_professora/
+*.pdf
+*.docx
+*.pptx
+*.zip
 # dados reais do IST nunca entram no repositório
 input/
 dados/

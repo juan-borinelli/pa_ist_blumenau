@@ -603,7 +603,7 @@ reset role;
 -- ---------------- auditoria sem coordenada e limpeza (A10, migration 0018) ----------------
 select pg_temp.como('00000000-0000-0000-0000-000000000003');
 create temp table v_coord as
-  select id_amostra, id_lote from public.amostra where status_amostra not in ('aprovada', 'cancelada')
+  select id_amostra, id_lote from public.amostra where status_amostra = 'importada'
   order by id_amostra limit 1;
 update public.amostra set coordenada_coleta = '-26.91, -49.07' where id_amostra = (select id_amostra from v_coord);
 update public.amostra set coordenada_coleta = null where id_amostra = (select id_amostra from v_coord);
@@ -626,6 +626,174 @@ select pg_temp.verifica('limpeza registra LIMPEZA na auditoria',
 set role authenticated;
 select pg_temp.deve_falhar('gerente não executa a limpeza pelo app', 'select public.limpar_dados_temporarios()');
 reset role;
+
+-- ---------------- API direta (auditoria de segurança de 04/12/2026, migration 0022) ----------------
+-- Com o repositório público, o banco é a fronteira: estes casos chamam PostgREST/RPC como
+-- um usuário com a chave publishable faria, sem passar pela prévia do Streamlit.
+-- Estado aqui: 900001/2026 aprovada; 900002/2026 e 900003/2026 em conferência; 77701 ativo.
+create or replace function pg_temp.lote(p_hash text, p_amostras jsonb, p_resultados jsonb,
+                                        p_pendencias jsonb default '[]', p_ensaios jsonb default '[]')
+returns jsonb language sql as $$
+  select jsonb_build_object('nome_arquivo', 'api.xlsx', 'hash_sha256', repeat(p_hash, 64), 'layout', 'expedicao',
+    'versao_pipeline', '0.1.0', 'ensaios_novos', p_ensaios, 'amostras', p_amostras,
+    'resultados', p_resultados, 'pendencias', p_pendencias)
+$$;
+grant execute on all functions in schema pg_temp to authenticated, anon;
+
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+-- 1. pendência: tipo decide bloqueio e nível; ensaio novo sempre gera ensaio_desconhecido
+select public.gravar_lote(pg_temp.lote('1',
+  '[{"codigo_interno": "70010", "data_coleta": "2026-03-05T00:00:00-03:00"}]',
+  '[{"codigo_amostra": "70010", "codigo_ensaio": "77702", "resultado_original": "1", "operador": "=",
+     "valor_numerico": "1", "status": "valido"}]',
+  '[{"tipo": "ensaio_desconhecido", "bloqueante": false, "nivel_resolucao": 1, "mensagem": "m",
+     "codigo_ensaio": "77702"}]',
+  '[{"codigo_ensaio": "77702", "descricao": "x"}]'));
+select pg_temp.verifica('pendência rebaixada pelo cliente volta a nível 2 e bloqueante',
+  (select bool_and(p.nivel_resolucao = 2 and p.bloqueante) and count(*) = 1
+   from public.pendencia_importacao p join public.ensaio e using (id_ensaio)
+   where e.codigo_ensaio = '77702' and p.tipo = 'ensaio_desconhecido'));
+select pg_temp.deve_falhar('técnico não resolve ensaio_desconhecido rebaixado no payload',
+  $q$select public.resolver_pendencia((select max(p.id_pendencia) from public.pendencia_importacao p
+     join public.ensaio e using (id_ensaio) where e.codigo_ensaio = '77702'), 'ok')$q$);
+select public.gravar_lote(pg_temp.lote('2',
+  '[{"codigo_interno": "70011", "data_coleta": "2026-03-05T00:00:00-03:00"}]',
+  '[{"codigo_amostra": "70011", "codigo_ensaio": "77703", "resultado_original": "1", "operador": "=",
+     "valor_numerico": "1", "status": "valido"}]',
+  '[]', '[{"codigo_ensaio": "77703", "descricao": "Ensaio omitido"}]'));
+select pg_temp.verifica('ensaio novo sem pendência no payload ganha ensaio_desconhecido do banco',
+  exists (select 1 from public.pendencia_importacao p join public.ensaio e using (id_ensaio)
+          join public.lote_importacao l using (id_lote)
+          where e.codigo_ensaio = '77703' and p.tipo = 'ensaio_desconhecido' and p.bloqueante
+            and p.nivel_resolucao = 2 and l.hash_sha256 = repeat('2', 64)
+            and p.mensagem = 'Ensaio 77703 (Ensaio omitido) não está cadastrado'));
+insert into public.pendencia_importacao (id_lote, id_amostra, tipo, bloqueante, nivel_resolucao, mensagem)
+select id_lote, id_amostra, 'unidade_divergente', false, 1, 'rebaixada no insert'
+from public.amostra where codigo_interno = '70010';
+select pg_temp.verifica('insert direto de pendência também segue o catálogo',
+  (select (bloqueante, nivel_resolucao) = (true, 3::smallint) from public.pendencia_importacao
+   where mensagem = 'rebaixada no insert'));
+
+-- 2. gravar_lote só grava resultados e pendências das amostras que passaram pela guarda
+select pg_temp.deve_falhar('gravar_lote não inclui resultado em amostra aprovada fora de amostras[]',
+  $q$select public.gravar_lote(pg_temp.lote('3', '[]',
+     '[{"codigo_amostra": "900001/2026", "codigo_ensaio": "77701", "resultado_original": "1", "operador": "=",
+        "valor_numerico": "1", "status": "valido"}]'))$q$);
+select pg_temp.deve_falhar('gravar_lote não altera resultado de amostra em conferência',
+  $q$select public.gravar_lote(pg_temp.lote('4', '[]',
+     '[{"codigo_amostra": "900002/2026", "codigo_ensaio": "DEMO-PH", "resultado_original": "99", "operador": "=",
+        "valor_numerico": "99", "status": "valido"}]'))$q$);
+select pg_temp.deve_falhar('gravar_lote não cria pendência em amostra de outro lote em conferência',
+  $q$select public.gravar_lote(pg_temp.lote('5', '[]', '[]',
+     '[{"tipo": "valor_nao_reconhecido", "bloqueante": true, "nivel_resolucao": 1, "mensagem": "trava",
+        "codigo_amostra": "900002/2026"}]'))$q$);
+select pg_temp.verifica('resultado da amostra em conferência intacto',
+  (select valor_numerico from public.resultado_ensaio r join public.amostra a using (id_amostra)
+   join public.ensaio e using (id_ensaio) where a.codigo_interno = '900002/2026' and e.codigo_ensaio = 'DEMO-PH') = 7);
+
+-- 3. resultado de amostra aprovada não recebe ensaio novo
+select pg_temp.deve_falhar('técnico não inclui resultado em amostra aprovada',
+  $q$insert into public.resultado_ensaio (id_amostra, id_ensaio, id_lote, resultado_original, operador_resultado,
+       valor_numerico, status_resultado)
+     select a.id_amostra, e.id_ensaio, a.id_lote, '999', '=', 999, 'valido'
+     from public.amostra a cross join public.ensaio e where a.codigo_interno = '900001/2026' and e.codigo_ensaio = 'PDF-1'$q$);
+
+-- 4. depois da liberação, status, ponto e resultados só mudam pelo fluxo
+select pg_temp.deve_falhar('técnico não altera resultado de amostra em conferência',
+  $q$update public.resultado_ensaio set valor_numerico = 999
+     where id_amostra = (select id_amostra from public.amostra where codigo_interno = '900002/2026')$q$);
+select pg_temp.deve_falhar('técnico não volta amostra liberada para importada',
+  $q$update public.amostra set status_amostra = 'importada' where codigo_interno = '900002/2026'$q$);
+select pg_temp.deve_falhar('técnico não troca ponto de amostra liberada (nem voltando o status antes)',
+  $q$do $d$ begin
+       update public.amostra set status_amostra = 'importada' where codigo_interno = '900002/2026';
+       update public.amostra set id_ponto_coleta = (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'PTO-01')
+        where codigo_interno = '900002/2026';
+       update public.amostra set status_amostra = 'em_conferencia' where codigo_interno = '900002/2026';
+     end $d$$q$);
+select pg_temp.deve_falhar('técnico não insere amostra já aprovada',
+  $q$insert into public.amostra (codigo_interno, data_hora_coleta, id_lote, status_amostra)
+     values ('990002/2026', now(), (select max(id_lote) from public.lote_importacao), 'aprovada')$q$);
+select pg_temp.deve_falhar('técnico não marca amostra como aprovada',
+  $q$update public.amostra set status_amostra = 'aprovada' where codigo_interno = '900002/2026'$q$);
+select pg_temp.deve_falhar('técnico não muda dados de amostra em conferência',
+  $q$update public.amostra set data_hora_coleta = '2020-01-01' where codigo_interno = '900002/2026'$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('coordenador não pula a conferência marcando a amostra direto',
+  $q$update public.amostra set status_amostra = 'conferida' where codigo_interno = '900002/2026'$q$);
+reset role;
+
+-- 5. pendência não muda de lote nem de amostra
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+insert into public.lote_importacao (nome_arquivo, hash_sha256, layout, versao_pipeline)
+values ('alvo.xlsx', repeat('6', 64), 'amostra_resultado', '0.1.0');
+insert into public.amostra (codigo_interno, id_ponto_coleta, data_hora_coleta, id_lote)
+values ('990010/2026', (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), now(),
+        (select id_lote from public.lote_importacao where hash_sha256 = repeat('6', 64)));
+insert into public.pendencia_importacao (id_lote, id_amostra, tipo, bloqueante, nivel_resolucao, mensagem)
+select id_lote, id_amostra, 'unidade_divergente', true, 3, 'teste desvio' from public.amostra where codigo_interno = '990010/2026';
+insert into public.lote_importacao (nome_arquivo, hash_sha256, layout, versao_pipeline)
+values ('lixo.xlsx', repeat('8', 64), 'expedicao', '0.1.0');
+select pg_temp.deve_falhar('técnico não desvia pendência de nível 3 para outro lote',
+  $q$update public.pendencia_importacao set id_lote = (select id_lote from public.lote_importacao where hash_sha256 = repeat('8', 64)),
+     id_amostra = null where mensagem = 'teste desvio'$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.deve_falhar('lote com pendência de nível 3 continua bloqueado',
+  $q$select public.liberar_lote((select id_lote from public.lote_importacao where hash_sha256 = repeat('6', 64)))$q$);
+
+-- 6. relatório só nasce em conferência, pelo liberar_lote
+insert into public.lote_importacao (nome_arquivo, hash_sha256, layout, versao_pipeline)
+values ('forja.xlsx', repeat('0', 64), 'expedicao', '0.1.0');
+insert into public.amostra (codigo_interno, id_ponto_coleta, data_hora_coleta, id_lote)
+values ('990001/2026', (select id_ponto_coleta from public.ponto_coleta where codigo_ponto = 'ETE-01'), now(),
+        (select id_lote from public.lote_importacao where hash_sha256 = repeat('0', 64)));
+select pg_temp.deve_falhar('coordenador não insere relatório já aprovado',
+  $q$insert into public.relatorio (id_amostra, status_relatorio, parecer_conclusivo, parecer_final, aprovado_por, aprovado_em)
+     values ((select id_amostra from public.amostra where codigo_interno = '990001/2026'), 'aprovado', 'favoravel', 'Atende',
+             '00000000-0000-0000-0000-000000000003', now())$q$);
+select pg_temp.deve_falhar('coordenador não insere relatório de amostra de lote não liberado',
+  $q$insert into public.relatorio (id_amostra) values ((select id_amostra from public.amostra where codigo_interno = '990001/2026'))$q$);
+select pg_temp.verifica('nenhum relatório criado por fora do liberar_lote',
+  not exists (select 1 from public.relatorio r join public.amostra a using (id_amostra) where a.codigo_interno = '990001/2026'));
+select pg_temp.verifica('liberar_lote continua criando o relatório',
+  (select count(*) from public.liberar_lote((select id_lote from public.lote_importacao where hash_sha256 = repeat('0', 64)))) = 1);
+select pg_temp.verifica('relatório e amostra em conferência',
+  (select (r.status_relatorio, a.status_amostra) = ('em_conferencia', 'em_conferencia')
+       from public.relatorio r join public.amostra a using (id_amostra) where a.codigo_interno = '990001/2026'));
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+select pg_temp.deve_falhar('gerente não insere relatório já conferido por outro',
+  $q$insert into public.relatorio (id_amostra, status_relatorio, conferido_por, conferido_em)
+     values ((select id_amostra from public.amostra where codigo_interno = '70010'), 'conferido',
+             '00000000-0000-0000-0000-000000000002', now())$q$);
+reset role;
+
+-- 7. registrar_evento: usuário ativo, permissão da ação e tamanho
+select pg_temp.como('00000000-0000-0000-0000-000000000001');
+set role authenticated;
+select pg_temp.deve_falhar('técnico sem relatorio.exportar não grava EXPORT',
+  $q$select public.registrar_evento('EXPORT', 'relatorio', null, '1 relatório(s): 1')$q$);
+select pg_temp.deve_falhar('registrar_evento limita o tamanho da entidade',
+  $q$select public.registrar_evento('LOGOUT', repeat('x', 500))$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000004');
+set role authenticated;
+select pg_temp.deve_falhar('usuário desativado não grava evento',
+  $q$select public.registrar_evento('LOGOUT', 'usuario')$q$);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select public.registrar_evento('EXPORT', 'relatorio', null, '1 relatório(s): 1');
+reset role;
+select pg_temp.verifica('coordenador grava EXPORT',
+  exists (select 1 from public.auditoria where acao = 'EXPORT' and id_usuario = '00000000-0000-0000-0000-000000000002'));
 
 -- ---------------- estrutura ----------------
 select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e forçado',
