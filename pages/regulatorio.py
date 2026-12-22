@@ -11,7 +11,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br  # noqa: E402
+from formatos import data_br, numero_br, texto_literal  # noqa: E402
 from pipeline.arquivo import ArquivoInvalido, hash_sha256  # noqa: E402
 from pipeline.legislacao_pdf import (  # noqa: E402
     IMPORTAVEIS,
@@ -249,7 +249,9 @@ with aba_crit:
 
         if escolhido:
             e = ensaio_por_id[escolhido["id_ensaio"]]
-            st.markdown(f"**{_rotulo_ensaio(escolhido['id_ensaio'])}** · {escolhido['texto_vmp']}")
+            st.markdown(
+                f"**{texto_literal(_rotulo_ensaio(escolhido['id_ensaio']))}** · {texto_literal(escolhido['texto_vmp'])}"
+            )
             acao = st.radio(
                 "Ação", ["Nova versão (mudança de limite)", "Encerrar vigência"], horizontal=True, key="crit_acao"
             )
@@ -390,9 +392,12 @@ def _limpar_importacao_pdf() -> None:
 
 
 def _importacao_pdf(rel) -> None:
-    st.markdown(f"**No PDF:** {rel.legislacao} · matriz {rel.matriz} · origem {rel.origem}")
+    st.markdown(
+        f"**No PDF:** {texto_literal(rel.legislacao)} · matriz {texto_literal(rel.matriz)} · "
+        f"origem {texto_literal(rel.origem)}"
+    )
     for aviso in rel.nao_lidas:
-        st.warning(f"Linha não lida ({aviso}): confira no UltraLIMS e cadastre à mão na aba Critérios.")
+        st.warning(f"Linha não lida ({texto_literal(aviso)}): confira no UltraLIMS e cadastre à mão na aba Critérios.")
 
     c1, c2, c3 = st.columns(3)
     ids_leg = [None, *nome_leg]

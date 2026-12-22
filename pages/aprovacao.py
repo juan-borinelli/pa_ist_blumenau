@@ -8,7 +8,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br  # noqa: E402
+from formatos import data_br, texto_literal  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import aprovacao as repo  # noqa: E402
 from repositorio import conferencia as repo_conf  # noqa: E402
@@ -78,7 +78,12 @@ rotulos = {
     f"{ROTULO_CONCLUSIVO.get(r['parecer_conclusivo'], '—')} · conferido por {(r.get('usuario') or {}).get('nome', '')}"
     for r in conferidos
 }
-id_relatorio = st.selectbox(f"Relatório ({len(conferidos)} aguardando)", list(rotulos), format_func=rotulos.__getitem__)
+id_relatorio = st.selectbox(
+    f"Relatório ({len(conferidos)} aguardando)",
+    list(rotulos),
+    format_func=rotulos.__getitem__,
+    key="aprovacao_relatorio",
+)
 
 try:
     dados = repo_conf.dados_do_relatorio(sb, id_relatorio)
@@ -92,8 +97,9 @@ except Exception as e:
 
 rel, amostra = dados["relatorio"], dados["relatorio"]["amostra"]
 st.caption(
-    f"Amostra {amostra['codigo_interno']} · {cliente_ponto(amostra)} · coleta {data_br(amostra['data_hora_coleta'])} · "
-    f"legislações: {', '.join(lg['legislacao']['nome_legislacao'] for lg in dados['legislacoes']) or 'nenhuma'}"
+    f"Amostra {texto_literal(amostra['codigo_interno'])} · {texto_literal(cliente_ponto(amostra))} · "
+    f"coleta {data_br(amostra['data_hora_coleta'])} · legislações: "
+    f"{texto_literal(', '.join(lg['legislacao']['nome_legislacao'] for lg in dados['legislacoes'])) or 'nenhuma'}"
 )
 if rel["conferido_por"] == auth["id"]:
     st.info("Você mesmo conferiu este relatório (a segregação conferente ≠ aprovador está desligada no MVP).")
@@ -102,7 +108,7 @@ st.subheader("Resultados e conformidade")
 mostrar_vereditos(dados)
 
 st.subheader("Parecer")
-st.caption(f"Sugerido pela pipeline: {rel['parecer_sugerido'] or '—'}")
+st.caption(f"Sugerido pela pipeline: {texto_literal(rel['parecer_sugerido']) or '—'}")
 pode_mudar = repo.pode_mudar_parecer()
 with st.form(f"aprovar_{id_relatorio}"):
     texto = st.text_area(

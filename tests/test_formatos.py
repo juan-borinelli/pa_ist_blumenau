@@ -19,3 +19,19 @@ def test_minimo_duas_e_maximo_seis_casas():
 
 def test_milhar_e_referencia_com_expoente_positivo():
     assert numero_calculado_br(Decimal("27000.456"), Decimal("2.7E+4")) == "27.000,46"
+
+
+# ---------------- texto vindo do arquivo não vira Markdown (auditoria de 04/12, item 11) ----------------
+def test_texto_literal_neutraliza_imagem_link_e_cor():
+    from formatos import texto_literal
+
+    t = texto_literal("Ensaio 999 (![p](https://x.invalid/p.png) [c](https://x.invalid)) :red[a] $x$")
+    assert "![" not in t and "](" not in t and ":red[" not in t and "https://" not in t
+    assert t.replace("\\", "") == "Ensaio 999 (![p](https://x.invalid/p.png) [c](https://x.invalid)) :red[a] $x$"
+
+
+def test_texto_literal_quebra_de_linha_e_vazio():
+    from formatos import texto_literal
+
+    assert texto_literal("a\n# b") == "a \\# b"
+    assert texto_literal(None) == ""

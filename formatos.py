@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -9,6 +10,20 @@ from zoneinfo import ZoneInfo
 from pipeline.numeros import decimal_para_texto_br
 
 FUSO = ZoneInfo("America/Sao_Paulo")
+
+# Caracteres com significado no Markdown do Streamlit: links, imagens, ênfase, cabeçalho, LaTeX ($) e cor (:red[...])
+_MARKDOWN = re.compile(r"([\\`*_{}\[\]()<>#+\-.!|~$:=])")
+
+
+def texto_literal(valor: object) -> str:
+    """Texto vindo de dados (arquivo importado, cadastro) para st.write/st.markdown/st.caption sem virar Markdown.
+
+    O Streamlit já escapa HTML, mas '![x](url)' carregaria uma imagem externa e '[x](url)' viraria link.
+    Quebras de linha viram espaço para o texto não abrir lista ou bloco.
+    """
+    if valor is None:
+        return ""
+    return _MARKDOWN.sub(r"\\\1", " ".join(str(valor).split()))
 
 
 def data_br(valor: object, com_hora: bool = False) -> str:

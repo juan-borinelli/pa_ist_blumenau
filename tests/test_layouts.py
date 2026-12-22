@@ -115,3 +115,82 @@ def test_expedicao_coluna_nova_vira_aviso():
     linhas[0] = [*linhas[0], "Coluna Nova"]
     _, _, avisos = adaptar(linhas)
     assert [a.mensagem for a in avisos] == ["Coluna 'Coluna Nova' ignorada: não é usada pelo sistema."]
+
+
+# ---------------- planilha que se expande na leitura (auditoria de 04/12, item 12) ----------------
+def _xlsx_minimo(linhas_xml: str, dimensao: str = "") -> bytes:
+    """.xlsx de poucos KB montado à mão: o tamanho real vem dos atributos r= das linhas e células."""
+    import io
+    import zipfile
+
+    partes = {
+        "[Content_Types].xml": (
+            '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'  # noqa: E501
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'  # noqa: E501
+            "</Types>"
+        ),
+        "_rels/.rels": (
+            '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'  # noqa: E501
+            "</Relationships>"
+        ),
+        "xl/workbook.xml": (
+            '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '  # noqa: E501
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>'
+        ),
+        "xl/_rels/workbook.xml.rels": (
+            '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'  # noqa: E501
+            "</Relationships>"
+        ),
+        "xl/worksheets/sheet1.xml": (
+            '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            f"{dimensao}<sheetData>{linhas_xml}</sheetData></worksheet>"
+        ),
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for nome, texto in partes.items():
+            z.writestr(nome, texto)
+    return buf.getvalue()
+
+
+_CELULA = '<c r="{ref}" t="inlineStr"><is><t>1</t></is></c>'
+
+
+def test_linha_de_indice_enorme_e_recusada_sem_materializar():
+    from pipeline.arquivo import validar_xlsx
+    from pipeline.layouts import LINHAS_MAXIMAS, ler_linhas
+
+    conteudo = _xlsx_minimo(
+        f'<row r="1">{_CELULA.format(ref="A1")}</row><row r="200000000">{_CELULA.format(ref="A200000000")}</row>'
+    )
+    assert len(conteudo) < 5_000
+    with pytest.raises(LayoutInvalido, match=str(LINHAS_MAXIMAS)):
+        ler_linhas(validar_xlsx(conteudo, "x.xlsx"))
+
+
+def test_coluna_xfd_e_recusada():
+    from pipeline.arquivo import validar_xlsx
+    from pipeline.layouts import ler_linhas
+
+    conteudo = _xlsx_minimo(f'<row r="1">{_CELULA.format(ref="A1")}{_CELULA.format(ref="XFD1")}</row>')
+    with pytest.raises(LayoutInvalido, match="colunas"):
+        ler_linhas(validar_xlsx(conteudo, "x.xlsx"))
+
+
+def test_planilha_normal_passa_pelos_tetos():
+    from pipeline.arquivo import validar_xlsx
+    from pipeline.layouts import ler_linhas
+
+    conteudo = _xlsx_minimo(
+        "".join(
+            f'<row r="{i}">{_CELULA.format(ref=f"A{i}")}{_CELULA.format(ref=f"LP{i}")}</row>' for i in range(1, 701)
+        )  # noqa: E501
+    )
+    linhas = ler_linhas(validar_xlsx(conteudo, "x.xlsx"))
+    assert len(linhas) == 700 and len(linhas[0]) == 328  # LP = coluna 328

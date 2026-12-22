@@ -4,9 +4,11 @@ Regras em docs/05-seguranca.md:
 - cliente Supabase por sessão em st.session_state["_sb"], com a chave publishable;
 - identidade em st.session_state["_auth"] (nenhum widget usa key começando com "_");
 - expira com 30 min sem uso ou 10 h desde o login;
-- força bruta: login_bloqueado / registrar_falha_login / registrar_login_sucesso, mensagem única;
+- força bruta: reservar_tentativa (confere e grava num passo) / liberar_tentativa (429, 5xx) /
+  registrar_login_sucesso, mensagem única. Contadores separados: senha (login, por e-mail), codigo
+  (recuperação, por e-mail, zera a cada código novo) e troca (senha atual na troca, por usuário);
 - "Esqueci minha senha": código de 6 dígitos por e-mail (verify_otp type recovery), mensagem neutra
-  no envio e o mesmo bloqueio de 5 tentativas na conferência do código.
+  no envio; com o código certo grava a senha nova e já entra no app.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import streamlit as st
 from supabase import AuthApiError, Client, create_client
 
 from erros import MSG_SEM_PERMISSAO, registrar_acesso_negado, tratar_erro
+from formatos import texto_literal
 
 log = logging.getLogger("ist")
 
@@ -27,7 +30,12 @@ INATIVIDADE_MAXIMA = timedelta(minutes=30)
 DURACAO_MAXIMA = timedelta(hours=10)
 MSG_LOGIN_INVALIDO = "E-mail ou senha inválidos. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
 MSG_SEM_ACESSO = "Sua conta não tem acesso ao sistema. Procure o Gerente técnico."
-MSG_CODIGO_INVALIDO = "Código inválido ou expirado. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
+MSG_CODIGO_INVALIDO = "Código inválido ou expirado. Após 5 tentativas erradas, peça um código novo."
+MSG_TROCA_BLOQUEADA = "Muitas tentativas com a senha atual errada. Aguarde 15 minutos para tentar de novo."
+MSG_SERVICO_OCUPADO = "O serviço de login está ocupado no momento. Aguarde alguns minutos e tente de novo."
+MSG_LIMITE_CODIGO = (
+    "Já foram pedidos 3 códigos para este e-mail na última hora. Use o último código recebido ou aguarde."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -139,25 +147,26 @@ def verificar_sessao() -> None:
 # ---------------------------------------------------------------------------
 # Login e logout
 # ---------------------------------------------------------------------------
-def entrar(email: str, senha: str) -> str | None:
-    """Tenta o login. Devolve a mensagem de erro para a tela, ou None se deu certo."""
-    email = email.strip()
-    if not email or not senha:
-        return MSG_LOGIN_INVALIDO
-    sb = cliente()
-    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
-        log.info("login bloqueado por excesso de tentativas")
-        return MSG_LOGIN_INVALIDO
-    try:
-        resposta = sb.auth.sign_in_with_password({"email": email, "password": senha})
-    except AuthApiError:
-        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
-        return MSG_LOGIN_INVALIDO
+def erro_de_servico(erro: AuthApiError) -> bool:
+    """Limite de requisições (429) ou falha do Supabase (5xx): não é senha nem código errado.
 
-    if resposta.user is None:  # pragma: no cover - o Supabase levanta AuthApiError antes
-        return MSG_LOGIN_INVALIDO
-    id_usuario = resposta.user.id
-    sb.rpc("registrar_login_sucesso").execute()
+    Todas as chamadas saem do mesmo servidor, então o 429 por IP atinge todo mundo; contar como
+    falha bloquearia quem só tentou entrar durante a saturação.
+    """
+    status = getattr(erro, "status", 0) or 0
+    return status == 429 or status >= 500
+
+
+def _liberar(sb: Client, id_tentativa: int) -> None:
+    """Devolve a reserva quando a recusa não foi senha nem código errado (429, 5xx, rede)."""
+    try:
+        sb.rpc("liberar_tentativa", {"p_id": id_tentativa}).execute()
+    except Exception:
+        log.exception("falha ao liberar a reserva de tentativa")
+
+
+def _abrir_sessao(sb: Client, id_usuario: str) -> str | None:
+    """Com a conta já autenticada no Supabase, confere o acesso e abre a sessão do app. None se deu certo."""
     permissoes = permissoes_da_resposta(sb.rpc("minhas_permissoes").execute().data)
     linhas = sb.table("usuario").select("nome, cargo(nome, nivel)").eq("id_usuario", id_usuario).execute().data
     perfil = cast(list[dict[str, Any]], linhas)
@@ -166,6 +175,7 @@ def entrar(email: str, senha: str) -> str | None:
         sb.auth.sign_out()
         st.session_state.pop("_sb", None)
         return MSG_SEM_ACESSO
+    sb.rpc("registrar_login_sucesso").execute()  # depois da checagem: conta sem acesso não zera o contador
 
     agora = datetime.now(UTC)
     st.session_state["_auth"] = {
@@ -181,8 +191,43 @@ def entrar(email: str, senha: str) -> str | None:
     return None
 
 
+def entrar(email: str, senha: str) -> str | None:
+    """Tenta o login. Devolve a mensagem de erro para a tela, ou None se deu certo.
+
+    A tentativa é reservada (e já conta como falha) antes de chamar o Supabase Auth, num passo só no
+    banco: sessões em paralelo não ganham palpites extras. Sucesso zera o contador; 429/5xx devolve a reserva.
+    """
+    email = email.strip()
+    if not email or not senha:
+        return MSG_LOGIN_INVALIDO
+    sb = cliente()
+    id_tentativa = sb.rpc("reservar_tentativa", {"p_tipo": "senha", "p_email": email}).execute().data
+    if id_tentativa is None:
+        log.info("login bloqueado por excesso de tentativas")
+        return MSG_LOGIN_INVALIDO
+    try:
+        resposta = sb.auth.sign_in_with_password({"email": email, "password": senha})
+    except AuthApiError as e:
+        if erro_de_servico(e):
+            log.warning("login recusado pelo Supabase status=%s codigo=%s", e.status, e.code)
+            _liberar(sb, id_tentativa)
+            return MSG_SERVICO_OCUPADO
+        return MSG_LOGIN_INVALIDO
+    except Exception:
+        _liberar(sb, id_tentativa)
+        raise
+
+    if resposta.user is None:  # pragma: no cover - o Supabase levanta AuthApiError antes
+        return MSG_LOGIN_INVALIDO
+    return _abrir_sessao(sb, resposta.user.id)
+
+
 def alterar_senha(atual: str, nova: str, confirmacao: str) -> str | None:
-    """Confere a senha atual (conta como tentativa de login) e troca. Devolve a mensagem de erro ou None."""
+    """Confere a senha atual e troca. Devolve a mensagem de erro ou None.
+
+    O contador é do próprio usuário (tipo troca): falhas de login de terceiros no mesmo e-mail não
+    impedem quem já está logado de trocar a senha.
+    """
     if erros := erros_nova_senha(atual, nova, confirmacao):
         return " ".join(erros)
     auth = usuario_logado()
@@ -191,20 +236,36 @@ def alterar_senha(atual: str, nova: str, confirmacao: str) -> str | None:
     email = usuario.user.email if usuario and usuario.user else None
     if auth is None or not email:
         return "Sua sessão terminou. Entre novamente."
-    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
-        return MSG_LOGIN_INVALIDO
+    id_tentativa = sb.rpc("reservar_tentativa", {"p_tipo": "troca"}).execute().data
+    if id_tentativa is None:
+        log.warning("troca de senha bloqueada por excesso de tentativas usuario=%s", auth["id"])
+        return MSG_TROCA_BLOQUEADA
     try:
         sb.auth.sign_in_with_password({"email": email, "password": atual})
-    except AuthApiError:
-        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
+    except AuthApiError as e:
+        if erro_de_servico(e):
+            log.warning("troca de senha recusada pelo Supabase status=%s codigo=%s", e.status, e.code)
+            _liberar(sb, id_tentativa)
+            return MSG_SERVICO_OCUPADO
         log.warning("senha atual incorreta na troca de senha usuario=%s", auth["id"])
-        return "Senha atual incorreta. Após 5 tentativas o acesso fica bloqueado por 15 minutos."
+        return "Senha atual incorreta. Após 5 tentativas a troca de senha fica bloqueada por 15 minutos."
+    except Exception:
+        _liberar(sb, id_tentativa)
+        raise
+    try:
+        sb.rpc("concluir_troca_senha").execute()
+    except Exception:  # só zera o contador; não impede a troca
+        log.exception("falha ao concluir a tentativa de troca usuario=%s", auth["id"])
     try:
         sb.auth.update_user({"password": nova})
     except AuthApiError as e:
         log.warning("troca de senha recusada pelo Supabase usuario=%s codigo=%s", auth["id"], getattr(e, "code", ""))
         return "O Supabase recusou a nova senha. Use uma senha mais longa, com letras e números."
     log.info("senha alterada usuario=%s", auth["id"])
+    try:  # quem tinha a senha antiga perde as outras sessões abertas
+        sb.auth.sign_out({"scope": "others"})
+    except Exception:
+        log.exception("falha ao encerrar as outras sessões usuario=%s", auth["id"])
     try:
         sb.rpc("registrar_evento", {"p_acao": "SENHA_ALTERADA", "p_entidade": "usuario"}).execute()
     except Exception:  # a senha já mudou: falha na auditoria não vira erro na tela
@@ -215,28 +276,51 @@ def alterar_senha(atual: str, nova: str, confirmacao: str) -> str | None:
 # ---------------------------------------------------------------------------
 # Esqueci minha senha (antes do login)
 # ---------------------------------------------------------------------------
-def enviar_codigo(email: str) -> None:
-    """Pede ao Supabase o e-mail com o código. Nunca diz se a conta existe (a tela mostra sempre a mesma mensagem)."""
+def enviar_codigo(email: str) -> str | None:
+    """Pede ao Supabase o e-mail com o código. Devolve aviso só quando o limite do app (por e-mail) barra o pedido.
+
+    Nunca diz se a conta existe: o limite do app vale para qualquer e-mail, e o 429 do Supabase (que pode
+    depender de a conta existir) é só registrado no log. Um pedido aceito zera o contador do código.
+    """
+    email = email.strip()
+    sb = cliente()
+    if not sb.rpc("pode_enviar_codigo", {"p_email": email}).execute().data:
+        log.info("pedido de código barrado pelo limite por e-mail")
+        return MSG_LIMITE_CODIGO
     try:
-        cliente().auth.reset_password_for_email(email.strip())
+        sb.auth.reset_password_for_email(email)
     except AuthApiError as e:  # limite de envio, por exemplo; a resposta continua neutra
-        log.warning("envio do código de redefinição recusado codigo=%s", getattr(e, "code", ""))
+        log.warning("envio do código de redefinição recusado status=%s codigo=%s", e.status, e.code)
+    return None
 
 
 def redefinir_senha(email: str, codigo: str, nova: str, confirmacao: str) -> str | None:
-    """Confere o código (conta como tentativa de login) e grava a nova senha. Devolve a mensagem de erro ou None."""
+    """Confere o código, grava a nova senha e já entra no app. Devolve a mensagem de erro ou None.
+
+    O código tem contador próprio (tipo codigo), separado do login: senha errada digitada por terceiros
+    não impede o dono de recuperar a conta. Como o código prova a posse do e-mail, a sessão que ele abre
+    vira o login no app (com as mesmas checagens de acesso do entrar).
+    """
     if erros := erros_redefinicao(codigo, nova, confirmacao):
         return " ".join(erros)
     sb = cliente()
-    if sb.rpc("login_bloqueado", {"p_email": email}).execute().data:
+    id_tentativa = sb.rpc("reservar_tentativa", {"p_tipo": "codigo", "p_email": email}).execute().data
+    if id_tentativa is None:
         log.info("redefinição bloqueada por excesso de tentativas")
         return MSG_CODIGO_INVALIDO
     try:
         resposta = sb.auth.verify_otp({"email": email, "token": normalizar_codigo(codigo), "type": "recovery"})
-    except AuthApiError:
-        sb.rpc("registrar_falha_login", {"p_email": email}).execute()
+    except AuthApiError as e:
+        if erro_de_servico(e):
+            log.warning("conferência do código recusada pelo Supabase status=%s codigo=%s", e.status, e.code)
+            _liberar(sb, id_tentativa)
+            return MSG_SERVICO_OCUPADO
         return MSG_CODIGO_INVALIDO
+    except Exception:
+        _liberar(sb, id_tentativa)
+        raise
     id_usuario = resposta.user.id if resposta.user else "?"
+    fechar_sessao = True  # até o _abrir_sessao assumir, a sessão do código é fechada na saída
     try:
         try:
             sb.auth.update_user({"password": nova})
@@ -253,14 +337,21 @@ def redefinir_senha(email: str, codigo: str, nova: str, confirmacao: str) -> str
             sb.rpc("registrar_senha_redefinida").execute()
         except Exception:  # a senha já mudou: falha na auditoria não vira erro na tela
             log.exception("falha ao registrar SENHA_REDEFINIDA usuario=%s", id_usuario)
+        fechar_sessao = False  # daqui em diante o _abrir_sessao cuida (faz sign_out se a conta não tem acesso)
+        if erro := _abrir_sessao(sb, id_usuario):
+            return erro
+        try:  # quem tinha a senha antiga perde as outras sessões abertas
+            sb.auth.sign_out({"scope": "others"})
+        except Exception:
+            log.exception("falha ao encerrar as outras sessões usuario=%s", id_usuario)
         return None
     finally:
-        # O código abre uma sessão no Supabase; ela não vira login no app: a pessoa entra de novo com a senha nova
-        try:
-            sb.auth.sign_out()
-        except Exception:
-            log.exception("falha ao encerrar a sessão da redefinição usuario=%s", id_usuario)
-        st.session_state.pop("_sb", None)
+        if fechar_sessao:  # senha recusada ou erro inesperado: a sessão do código não fica aberta
+            try:
+                sb.auth.sign_out()
+            except Exception:
+                log.exception("falha ao encerrar a sessão da redefinição usuario=%s", id_usuario)
+            st.session_state.pop("_sb", None)
 
 
 def _encerrar() -> None:
@@ -295,15 +386,20 @@ def _tela_recuperacao(rec: dict[str, str]) -> None:
             enviado = st.form_submit_button("Enviar código", type="primary")
         if enviado and email.strip():
             try:
-                enviar_codigo(email)
+                aviso = enviar_codigo(email)
             except Exception as e:
                 tratar_erro(e, "senha.recuperar")
                 return
             rec["email"] = email.strip()
+            if aviso:
+                st.session_state["aviso_recuperacao"] = aviso
             st.rerun()
     else:
+        if aviso := st.session_state.pop("aviso_recuperacao", None):
+            st.warning(aviso)
         st.info(
-            f"Se **{rec['email']}** estiver cadastrado, enviamos um código de 6 dígitos. Ele vale por 15 minutos. "
+            f"Se **{texto_literal(rec['email'])}** estiver cadastrado, enviamos um código de 6 dígitos. "
+            "Ele vale por 15 minutos. "
             "Confira também a caixa de spam."
         )
         with st.form("form_redefinir", clear_on_submit=True):
@@ -320,17 +416,19 @@ def _tela_recuperacao(rec: dict[str, str]) -> None:
             if erro:
                 st.error(erro)
             else:
-                st.session_state.pop("_recuperacao", None)
-                st.session_state["aviso_login"] = "Senha redefinida. Entre com a nova senha."
+                st.session_state.pop("_recuperacao", None)  # já está logado: o rerun abre o app
                 st.rerun()
         col1, col2 = st.columns(2)
         if col1.button("Reenviar código", type="tertiary", icon=":material/refresh:"):
             try:
-                enviar_codigo(rec["email"])
+                aviso = enviar_codigo(rec["email"])
             except Exception as e:
                 tratar_erro(e, "senha.recuperar")
             else:
-                st.toast("Pedido de novo código enviado. Aguarde 1 minuto entre um pedido e outro.")
+                if aviso:
+                    st.warning(aviso)
+                else:
+                    st.toast("Pedido de novo código enviado. Aguarde 1 minuto entre um pedido e outro.")
         if col2.button("Usar outro e-mail", type="tertiary", icon=":material/alternate_email:"):
             rec.pop("email", None)
             st.rerun()

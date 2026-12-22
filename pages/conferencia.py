@@ -9,7 +9,7 @@ from decimal import Decimal  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br, numero_calculado_br  # noqa: E402
+from formatos import data_br, numero_br, numero_calculado_br, texto_literal  # noqa: E402
 from pipeline.correlacao import ResultadoCorrelacao, checar  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
@@ -71,7 +71,10 @@ rotulos = {
     for r in relatorios
 }
 id_relatorio = st.selectbox(
-    f"Relatório ({len(relatorios)} em conferência)", list(rotulos), format_func=rotulos.__getitem__
+    f"Relatório ({len(relatorios)} em conferência)",
+    list(rotulos),
+    format_func=rotulos.__getitem__,
+    key="conferencia_relatorio",
 )
 
 try:
@@ -87,9 +90,10 @@ except Exception as e:
 
 rel, amostra = dados["relatorio"], dados["relatorio"]["amostra"]
 st.caption(
-    f"Amostra {amostra['codigo_interno']} ({amostra['codigo_externo'] or 'sem código externo'}) · "
-    f"{_cliente_ponto(amostra)} · coleta {data_br(amostra['data_hora_coleta']) or 'sem data'} · "
-    f"origem {(amostra.get('origem_amostra') or {}).get('descricao') or 'não informada'}"
+    f"Amostra {texto_literal(amostra['codigo_interno'])} "
+    f"({texto_literal(amostra['codigo_externo'] or 'sem código externo')}) · "
+    f"{texto_literal(_cliente_ponto(amostra))} · coleta {data_br(amostra['data_hora_coleta']) or 'sem data'} · "
+    f"origem {texto_literal((amostra.get('origem_amostra') or {}).get('descricao') or 'não informada')}"
 )
 
 # ---------------- legislações ----------------
@@ -144,7 +148,7 @@ elif not dados["avaliacoes"]:
     )
 a_ver = mostrar_vereditos(dados)
 if rel.get("observacao_devolucao"):
-    st.warning(f"Devolvido pelo Gerente técnico: {rel['observacao_devolucao']}")
+    st.warning(f"Devolvido pelo Gerente técnico: {texto_literal(rel['observacao_devolucao'])}")
 
 # ---------------- A7 · alertas de desvio ----------------
 codigo_ensaio = {r["id_resultado"]: r["ensaio"]["codigo_ensaio"] for r in dados["resultados"]}
@@ -154,13 +158,14 @@ if dados["alertas"]:
 for alerta in dados["alertas"]:
     valor_alerta = Decimal(str(alerta["valor"]))
     texto = (
-        f"Ensaio {codigo_ensaio.get(alerta['id_resultado'], '')}: {numero_br(valor_alerta)} acima do "
+        f"Ensaio {texto_literal(codigo_ensaio.get(alerta['id_resultado'], ''))}: {numero_br(valor_alerta)} acima do "
         f"limite de alerta {numero_calculado_br(Decimal(str(alerta['limite_alerta'])), valor_alerta)} (média "
         f"{numero_calculado_br(Decimal(str(alerta['media'])), valor_alerta)}, {alerta['n_historico']} resultados; "
         f"{alerta['regra']})"
     )
     if alerta["status_alerta"] == "ciente":
-        st.info(f"{texto} · ciente em {data_br(alerta['ciente_em'], com_hora=True)}. {alerta['observacao'] or ''}")
+        ciente = data_br(alerta["ciente_em"], com_hora=True)
+        st.info(f"{texto} · ciente em {ciente}. {texto_literal(alerta['observacao'])}")
         continue
     st.warning(texto)
     with st.form(f"ciencia_{alerta['id_alerta']}", clear_on_submit=True):
@@ -190,11 +195,11 @@ correlacoes = checar(
 if correlacoes:
     st.markdown("**Correlação entre ensaios** (aviso; não muda a conformidade)")
     for aviso_corr in correlacoes:
-        st.warning(aviso_corr)
+        st.warning(texto_literal(aviso_corr))
 
 # ---------------- parecer e encaminhamento ----------------
 st.subheader("Parecer sugerido")
-st.write(rel["parecer_sugerido"] or "Ainda não avaliado.")
+st.write(texto_literal(rel["parecer_sugerido"]) or "Ainda não avaliado.")
 st.caption(
     f"Conclusão: {CONCLUSIVO.get(rel['parecer_conclusivo'], '—')}. O Gerente técnico define o texto final (UC11)."
 )
@@ -207,6 +212,7 @@ if st.button(
     type="primary",
     disabled=not legs or not revisado or rel["parecer_sugerido"] is None,
     icon=":material/send:",
+    key=f"encaminhar_{id_relatorio}",
 ):
     _executar(
         lambda: repo.encaminhar_para_aprovacao(sb, id_relatorio),
