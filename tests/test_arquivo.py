@@ -62,3 +62,64 @@ def test_recusa_zip_com_entradas_demais(monkeypatch):
 
 def test_hash_sha256():
     assert hash_sha256(b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+
+# ---------------- auditoria de 21/12/2026, achados 3 e 13: varredura antes do openpyxl ----------------
+_NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+
+
+def _xlsx_com_aba(aba: bytes, textos: bytes | None = None) -> bytes:
+    partes = {"xl/workbook.xml": b"<workbook/>", "xl/worksheets/sheet1.xml": aba}
+    if textos is not None:
+        partes["xl/sharedStrings.xml"] = textos
+    return _zip(partes)
+
+
+def _aba(*linhas: bytes) -> bytes:
+    return f"<worksheet {_NS}><sheetData>".encode() + b"".join(linhas) + b"</sheetData></worksheet>"
+
+
+@pytest.fixture
+def sem_openpyxl(monkeypatch):
+    """Falha o teste se o arquivo chegar ao openpyxl: a recusa tem de vir antes."""
+
+    def proibido(*a, **k):
+        raise AssertionError("load_workbook chamado antes da varredura recusar")
+
+    monkeypatch.setattr(arquivo, "load_workbook", proibido)
+
+
+def test_linha_com_celulas_demais_recusada_antes_de_abrir(sem_openpyxl):
+    linha = b"<row>" + b"<c/>" * (arquivo.COLUNAS_MAXIMAS + 1) + b"</row>"
+    with pytest.raises(ArquivoInvalido, match="colunas"):
+        validar_xlsx(_xlsx_com_aba(_aba(linha)), "bomba.xlsx")
+
+
+def test_coluna_alta_pelo_endereco_recusada(sem_openpyxl):
+    with pytest.raises(ArquivoInvalido, match="colunas"):
+        validar_xlsx(_xlsx_com_aba(_aba(b'<row r="1"><c r="ZZZ1"/></row>')), "bomba.xlsx")
+
+
+def test_indice_de_linha_alto_recusado(sem_openpyxl):
+    linha = f'<row r="{arquivo.LINHAS_MAXIMAS + 1}"><c/></row>'.encode()
+    with pytest.raises(ArquivoInvalido, match="linhas"):
+        validar_xlsx(_xlsx_com_aba(_aba(linha)), "bomba.xlsx")
+
+
+def test_celulas_demais_no_total_recusadas(sem_openpyxl, monkeypatch):
+    monkeypatch.setattr(arquivo, "CELULAS_MAXIMAS", 10)
+    with pytest.raises(ArquivoInvalido, match="células"):
+        validar_xlsx(_xlsx_com_aba(_aba(*[b"<row>" + b"<c/>" * 5 + b"</row>"] * 3)), "bomba.xlsx")
+
+
+def test_textos_compartilhados_demais_recusados(sem_openpyxl, monkeypatch):
+    monkeypatch.setattr(arquivo, "TEXTOS_MAXIMOS", 5)
+    textos = f"<sst {_NS}>".encode() + b"<si><t>a</t></si>" * 6 + b"</sst>"
+    with pytest.raises(ArquivoInvalido, match="textos"):
+        validar_xlsx(_xlsx_com_aba(_aba(b"<row><c/></row>"), textos), "bomba.xlsx")
+
+
+def test_parte_grande_demais_recusada(sem_openpyxl, monkeypatch):
+    monkeypatch.setattr(arquivo, "PARTE_MAXIMA", 1000)
+    with pytest.raises(ArquivoInvalido, match="grande demais"):
+        validar_xlsx(_xlsx_com_aba(_aba(b"<row>" + b"<c/>" * 400 + b"</row>")), "bomba.xlsx")

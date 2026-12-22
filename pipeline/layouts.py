@@ -13,6 +13,7 @@ from decimal import Decimal
 import pandas as pd
 from openpyxl.workbook.workbook import Workbook
 
+from pipeline.arquivo import CELULAS_MAXIMAS, COLUNAS_MAXIMAS, LINHAS_MAXIMAS
 from pipeline.modelos import Aviso
 from pipeline.numeros import celula_numerica_para_decimal, texto_br_para_decimal
 
@@ -50,12 +51,8 @@ class LayoutInvalido(ValueError):
     """Mensagem segura para mostrar ao usuário."""
 
 
-# Tetos de leitura: o arquivo é pequeno em bytes, mas o índice de linha (<row r>) e a coluna da célula (até XFD)
-# vêm do próprio XML; sem teto, um .xlsx de poucos KB vira milhões de linhas vazias na memória.
-# A maior planilha real vista (amostra/resultado) tem ~700 linhas e ~330 colunas.
-LINHAS_MAXIMAS = 50_000
-COLUNAS_MAXIMAS = 2_000
-CELULAS_MAXIMAS = 5_000_000
+# Tetos de leitura (definidos em pipeline.arquivo, que já os confere numa varredura antes do openpyxl).
+# Conferidos de novo aqui nas linhas já montadas, como segunda barreira.
 
 
 def ler_linhas(wb: Workbook) -> list[tuple]:

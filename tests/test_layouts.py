@@ -163,23 +163,35 @@ _CELULA = '<c r="{ref}" t="inlineStr"><is><t>1</t></is></c>'
 
 
 def test_linha_de_indice_enorme_e_recusada_sem_materializar():
-    from pipeline.arquivo import validar_xlsx
-    from pipeline.layouts import LINHAS_MAXIMAS, ler_linhas
+    # recusada já na varredura do validar_xlsx, antes do openpyxl (auditoria de 21/12, achado 3)
+    from pipeline.arquivo import LINHAS_MAXIMAS, ArquivoInvalido, validar_xlsx
 
     conteudo = _xlsx_minimo(
         f'<row r="1">{_CELULA.format(ref="A1")}</row><row r="200000000">{_CELULA.format(ref="A200000000")}</row>'
     )
     assert len(conteudo) < 5_000
-    with pytest.raises(LayoutInvalido, match=str(LINHAS_MAXIMAS)):
-        ler_linhas(validar_xlsx(conteudo, "x.xlsx"))
+    with pytest.raises(ArquivoInvalido, match=str(LINHAS_MAXIMAS)):
+        validar_xlsx(conteudo, "x.xlsx")
+
+
+def test_ler_linhas_confere_os_tetos_de_novo(monkeypatch):
+    """Segunda barreira: mesmo que a varredura deixe passar, ler_linhas recusa acima dos tetos."""
+    from pipeline import layouts
+    from pipeline.arquivo import validar_xlsx
+
+    conteudo = _xlsx_minimo("".join(f'<row r="{i}">{_CELULA.format(ref=f"A{i}")}</row>' for i in range(1, 6)))
+    wb = validar_xlsx(conteudo, "x.xlsx")
+    monkeypatch.setattr(layouts, "LINHAS_MAXIMAS", 3)
+    with pytest.raises(LayoutInvalido, match="3 linhas"):
+        layouts.ler_linhas(wb)
 
 
 def test_coluna_xfd_e_recusada():
-    from pipeline.arquivo import validar_xlsx
+    from pipeline.arquivo import ArquivoInvalido, validar_xlsx
     from pipeline.layouts import ler_linhas
 
     conteudo = _xlsx_minimo(f'<row r="1">{_CELULA.format(ref="A1")}{_CELULA.format(ref="XFD1")}</row>')
-    with pytest.raises(LayoutInvalido, match="colunas"):
+    with pytest.raises(ArquivoInvalido, match="colunas"):
         ler_linhas(validar_xlsx(conteudo, "x.xlsx"))
 
 
