@@ -11,10 +11,11 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import numero_br  # noqa: E402
+from formatos import numero_br, texto_literal  # noqa: E402
 from pipeline.cadastros import UFS, Cliente, Ponto  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import clientes as repo  # noqa: E402
+from telas import chave_lista  # noqa: E402
 
 sb = cliente_sb()
 st.title("Clientes e pontos de coleta")
@@ -76,7 +77,12 @@ with aba_clientes:
         }
     )
     sel = st.dataframe(
-        tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tab_clientes"
+        tabela,
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="single-row",
+        key=chave_lista("tab_clientes", [c["id_cliente"] for c in clientes]),
     )
     atual = clientes[sel.selection.rows[0]] if sel.selection.rows else None
     st.markdown(f"**{'Editar ' + atual['razao_social'] if atual else 'Novo cliente'}**")
@@ -98,7 +104,7 @@ with aba_clientes:
             )
     if atual:
         rotulo = "Desativar cliente" if atual["ativo"] else "Reativar cliente"
-        if st.button(rotulo, key="ativar_cliente"):
+        if st.button(rotulo, key=f"ativar_cliente_{atual['id_cliente']}"):
             _executar(
                 lambda: repo.ativar(sb, "cliente", atual["id_cliente"], not atual["ativo"]),
                 f"Cliente {atual['razao_social']} {'desativado' if atual['ativo'] else 'reativado'}.",
@@ -127,7 +133,12 @@ with aba_pontos:
             }
         )
         sel = st.dataframe(
-            tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tab_pontos"
+            tabela,
+            hide_index=True,
+            width="stretch",
+            on_select="rerun",
+            selection_mode="single-row",
+            key=chave_lista("tab_pontos", [p["id_ponto_coleta"] for p in visiveis]),
         )
         atual = (
             visiveis[sel.selection.rows[0]] if sel.selection.rows and sel.selection.rows[0] < len(visiveis) else None
@@ -193,14 +204,14 @@ with aba_pontos:
                 )
                 if id_leg is not None:
                     itens.append({"id_legislacao": id_leg, "id_classe": id_cls})
-            if st.button("Salvar legislações do ponto", key="salvar_leg"):
+            if st.button("Salvar legislações do ponto", key=f"salvar_leg_{atual['id_ponto_coleta']}"):
                 _executar(
                     lambda: repo.definir_legislacoes(sb, atual["id_ponto_coleta"], itens),
                     f"Legislações padrão de {atual['nome_ponto']} salvas.",
                     "clientes.legislacoes",
                 )
             rotulo = "Desativar ponto" if atual["ativo"] else "Reativar ponto"
-            if st.button(rotulo, key="ativar_ponto"):
+            if st.button(rotulo, key=f"ativar_ponto_{atual['id_ponto_coleta']}"):
                 _executar(
                     lambda: repo.ativar(sb, "ponto_coleta", atual["id_ponto_coleta"], not atual["ativo"]),
                     f"Ponto {atual['nome_ponto']} {'desativado' if atual['ativo'] else 'reativado'}.",
@@ -219,7 +230,7 @@ with aba_coord:
         amostra = p.get("amostra") or {}
         ponto = amostra.get("ponto_coleta") or {}
         with st.container(border=True):
-            st.write(p["mensagem"])
+            st.write(texto_literal(p["mensagem"]))
             st.caption(
                 f"Coleta: {p['valor_original'] or '—'} · Ponto: {_coord(ponto.get('latitude')) or '—'}, "
                 f"{_coord(ponto.get('longitude')) or '—'} · Lote {p['id_lote']}"

@@ -2,7 +2,7 @@
 
 Versão de 21/11/2026. Ponto de partida: `Dicionario_de_Dados_conformidade.pdf` (fonte oficial; o modelo conceitual que o gerou se perdeu). Sobre ele foram aplicados os ajustes da revisão de 20/11 e o escopo dos casos de uso v2.
 
-O schema físico está em `supabase/migrations/` (22 arquivos em 05/12/2026, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 142 verificações de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
+O schema físico está em `supabase/migrations/` (23 arquivos em 07/12/2026, aplicados em ordem). Os testes em `supabase/tests/10_fluxo_e_permissoes.sql` cobrem 145 verificações de fluxo e permissão. Todos passam em PostgreSQL 16 com o `auth` do Supabase simulado.
 
 ## Convenções
 
@@ -92,7 +92,7 @@ erDiagram
 | `cargo`, `permissao` | Hierarquia técnico < coordenador < gerente e permissões por nível |
 | `configuracao` | Parâmetros ajustáveis sem deploy (regra do desvio, tolerância de coordenada, segregação de funções) |
 | `auditoria` | Quem fez o quê e quando, escrita só por trigger |
-| `tentativa_login` | Bloqueio por força bruta (contador por e-mail, com hash) |
+| `tentativa_login` | Bloqueio por força bruta. Coluna `tipo`: `senha` e `codigo` contam por e-mail (hash), `troca` conta por usuário. Só as funções `reservar_tentativa` / `liberar_tentativa` e os registros de sucesso gravam (migration `20261221000100`) |
 | `unidade_alias` | Grafias da mesma unidade |
 | `conversao_unidade` | Fatores aprovados pelo Gerente para comparar unidades diferentes |
 | `ponto_legislacao_padrao` | Legislações aplicadas automaticamente às amostras do ponto |

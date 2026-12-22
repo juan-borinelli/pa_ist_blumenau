@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import zlib
+from collections.abc import Iterable
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+from formatos import texto_literal
 
 ROTULO_STATUS = {
     "atende": "atende",
@@ -58,10 +62,20 @@ def mostrar_vereditos(dados: dict[str, Any]) -> list[dict[str, Any]]:
         st.markdown("**Itens que precisam ser vistos**")
         for a in a_ver:
             st.write(
-                f"- Ensaio {nome_ensaio.get(a['id_resultado'], '')} · {nome_da.get(a['id_legislacao'], '')}: "
-                f"{ROTULO_STATUS[a['status']]}. {a['motivo'] or ''}"
+                f"- Ensaio {texto_literal(nome_ensaio.get(a['id_resultado'], ''))} · "
+                f"{texto_literal(nome_da.get(a['id_legislacao'], ''))}: "
+                f"{ROTULO_STATUS[a['status']]}. {texto_literal(a['motivo'])}"
             )
     return a_ver
+
+
+def chave_lista(prefixo: str, ids: Iterable[object]) -> str:
+    """Chave de tabela selecionável que muda quando a lista de registros muda.
+
+    A seleção do st.dataframe é por número de linha; se outra pessoa incluir ou mudar um registro entre o clique
+    na linha e o clique no botão, a mesma linha apontaria para outro registro. Com a chave nova, a seleção zera.
+    """
+    return f"{prefixo}_{zlib.crc32(','.join(map(str, ids)).encode()):08x}"
 
 
 def cliente_ponto(amostra: dict[str, Any]) -> str:

@@ -14,6 +14,7 @@ from formatos import data_br  # noqa: E402
 from pipeline.vinculo import sugerir_ponto  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import pendencias as repo  # noqa: E402
+from telas import chave_lista  # noqa: E402
 
 auth = usuario_logado()
 assert auth is not None
@@ -40,7 +41,7 @@ rotulos = {
     )
     for lote in lotes
 }
-id_lote = st.selectbox("Lote", list(rotulos), format_func=rotulos.__getitem__)
+id_lote = st.selectbox("Lote", list(rotulos), format_func=rotulos.__getitem__, key="pendencias_lote")
 lote = next(x for x in lotes if x["id_lote"] == id_lote)
 
 
@@ -102,7 +103,7 @@ if sugestoes:
     st.info(
         f"{len(sugestoes)} amostra(s) têm ponto sugerido por vínculos anteriores. A sugestão só vale se confirmada."
     )
-    if st.button(f"Confirmar as {len(sugestoes)} sugestões", icon=":material/done_all:"):
+    if st.button(f"Confirmar as {len(sugestoes)} sugestões", icon=":material/done_all:", key=f"sugestoes_{id_lote}"):
         por_ponto: dict[int, list] = defaultdict(list)
         for a in sem_ponto:
             if a["id_amostra"] in sugestoes:
@@ -124,7 +125,12 @@ tabela = pd.DataFrame(
     }
 )
 selecao = st.dataframe(
-    tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="tabela_vinculo"
+    tabela,
+    hide_index=True,
+    width="stretch",
+    on_select="rerun",
+    selection_mode="multi-row",
+    key=chave_lista("tabela_vinculo", [a["id_amostra"] for a in amostras]),
 )
 escolhidas = [amostras[i] for i in selecao.selection.rows if amostras[i]["status_amostra"] == "importada"]
 
@@ -141,6 +147,7 @@ else:
         type="primary",
         disabled=not escolhidas or ponto is None,
         icon=":material/link:",
+        key=f"vincular_{id_lote}",
     ):
         _executar(
             lambda: [repo.vincular(sb, escolhidas, ponto, "manual")],
@@ -174,7 +181,7 @@ else:
     if len(minhas) < len(outras):
         st.caption(f"{len(outras) - len(minhas)} pendência(s) exigem cargo de nível maior que o seu.")
     if minhas:
-        with st.form("resolver_pendencia", clear_on_submit=True):
+        with st.form(f"resolver_pendencia_{id_lote}", clear_on_submit=True):
             escolha = st.selectbox(
                 "Pendência", [p["id_pendencia"] for p in minhas],
                 format_func=lambda i: next(f"Nº {i} · {p['mensagem']}" for p in minhas if p["id_pendencia"] == i),
@@ -194,5 +201,5 @@ else:
 if lote["id_usuario"] == auth["id"] or "lote.liberar" in auth["permissoes"]:
     with st.expander("Cancelar este lote"):
         st.write("O lote deixa de existir para liberação. As amostras podem ser importadas de novo depois.")
-        if st.button("Cancelar lote", icon=":material/delete:"):
+        if st.button("Cancelar lote", icon=":material/delete:", key=f"cancelar_{id_lote}"):
             _executar(lambda: repo.cancelar_lote(sb, id_lote), f"Lote {id_lote} cancelado.", "pendencias.cancelar")

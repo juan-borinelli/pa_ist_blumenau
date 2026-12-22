@@ -12,6 +12,7 @@ from formatos import data_br  # noqa: E402
 from pipeline.cadastros import Usuario  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import usuarios as repo  # noqa: E402
+from telas import chave_lista  # noqa: E402
 
 auth = usuario_logado()
 assert auth is not None
@@ -94,7 +95,12 @@ tabela = pd.DataFrame(
     }
 )
 sel = st.dataframe(
-    tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="tab_usuarios"
+    tabela,
+    hide_index=True,
+    width="stretch",
+    on_select="rerun",
+    selection_mode="single-row",
+    key=chave_lista("tab_usuarios", [u["id_usuario"] for u in usuarios]),
 )
 if not sel.selection.rows:
     st.caption("Selecione um usuário para editar. Desativar mantém o histórico (a pessoa perde o acesso na hora).")

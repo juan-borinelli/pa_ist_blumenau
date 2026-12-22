@@ -7,6 +7,8 @@ maxUploadSize = 10            # MB
 [client]
 showErrorDetails = "none"
 toolbarMode = "viewer"
+# Sem CSV/cópia nas tabelas: dado sai só pela UC07 (auditada, com fórmulas neutralizadas). Auditoria de 04/12/2026.
+disableDataExport = true
 
 [browser]
 gatherUsageStats = false

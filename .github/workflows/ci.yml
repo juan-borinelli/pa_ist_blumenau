@@ -25,7 +25,10 @@ jobs:
       - name: pytest
         run: uv run pytest
       - name: pip-audit
-        run: uv run pip-audit
+        # CVE-2026-137940 (pillow 13.0.0, ImageMath ÷/% por -1 em imagem modo I de TIFF): sem versão
+        # corrigida em 22/12/2026; o app não usa ImageMath nem aceita TIFF (docs/06-decisoes.md).
+        # Tirar o --ignore-vuln assim que sair o pillow corrigido.
+        run: uv run pip-audit --ignore-vuln CVE-2026-137940
 
   segredos:
     runs-on: ubuntu-latest

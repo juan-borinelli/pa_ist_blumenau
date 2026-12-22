@@ -8,7 +8,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br  # noqa: E402
+from formatos import data_br, texto_literal  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import conferencia as repo  # noqa: E402
 from repositorio import pendencias as repo_pend  # noqa: E402
@@ -34,7 +34,7 @@ rotulos = {
     )
     for lote in lotes
 }
-id_lote = st.selectbox("Lote", list(rotulos), format_func=rotulos.__getitem__)
+id_lote = st.selectbox("Lote", list(rotulos), format_func=rotulos.__getitem__, key="liberar_lote")
 
 try:
     amostras = repo_pend.amostras_do_lote(sb, id_lote)
@@ -91,14 +91,20 @@ if bloqueantes:
     st.error(f"{len(bloqueantes)} pendência(s) bloqueante(s) em aberto. O técnico trata em 'Pendências e vínculo'.")
     with st.expander("Ver pendências bloqueantes"):
         for p in bloqueantes:
-            st.write(f"- {p['mensagem']} (nível {p['nivel_resolucao']})")
+            st.write(f"- {texto_literal(p['mensagem'])} (nível {p['nivel_resolucao']})")
 
 st.divider()
 col_lib, col_rej = st.columns(2)
 with col_lib:
     st.markdown("**Liberar**")
     st.caption("Cria um relatório por amostra completa, aplica as legislações padrão do ponto e avalia.")
-    if st.button("Liberar lote", type="primary", disabled=bool(bloqueantes) or not entram, icon=":material/check:"):
+    if st.button(
+        "Liberar lote",
+        type="primary",
+        disabled=bool(bloqueantes) or not entram,
+        icon=":material/check:",
+        key=f"liberar_{id_lote}",
+    ):
         try:
             with st.spinner("Liberando e avaliando..."):
                 criados, falhas = repo.liberar(sb, id_lote)
@@ -117,7 +123,7 @@ with col_lib:
                     f"Lote {id_lote} liberado: {criados} relatório(s) avaliado(s) e em conferência."
                 )
             st.rerun()
-with col_rej, st.form("rejeitar_lote", clear_on_submit=True):
+with col_rej, st.form(f"rejeitar_lote_{id_lote}", clear_on_submit=True):
     st.markdown("**Rejeitar**")
     motivo = st.text_area("Motivo (volta para o técnico)", max_chars=500)
     if st.form_submit_button("Rejeitar lote"):

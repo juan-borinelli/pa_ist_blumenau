@@ -50,9 +50,28 @@ class LayoutInvalido(ValueError):
     """Mensagem segura para mostrar ao usuário."""
 
 
+# Tetos de leitura: o arquivo é pequeno em bytes, mas o índice de linha (<row r>) e a coluna da célula (até XFD)
+# vêm do próprio XML; sem teto, um .xlsx de poucos KB vira milhões de linhas vazias na memória.
+# A maior planilha real vista (amostra/resultado) tem ~700 linhas e ~330 colunas.
+LINHAS_MAXIMAS = 50_000
+COLUNAS_MAXIMAS = 2_000
+CELULAS_MAXIMAS = 5_000_000
+
+
 def ler_linhas(wb: Workbook) -> list[tuple]:
-    """Linhas da primeira aba, sem as linhas totalmente vazias do fim."""
-    linhas = list(wb.worksheets[0].iter_rows(values_only=True))
+    """Linhas da primeira aba, sem as linhas totalmente vazias do fim. Recusa planilha acima dos tetos."""
+    linhas: list[tuple] = []
+    celulas = 0
+    for linha in wb.worksheets[0].iter_rows(values_only=True):
+        celulas += len(linha)
+        if len(linha) > COLUNAS_MAXIMAS:
+            raise LayoutInvalido(f"A planilha tem mais de {COLUNAS_MAXIMAS} colunas. Exporte só a tela de resultados.")
+        if len(linhas) >= LINHAS_MAXIMAS or celulas > CELULAS_MAXIMAS:
+            raise LayoutInvalido(
+                f"A planilha passa do limite de {LINHAS_MAXIMAS} linhas ou {CELULAS_MAXIMAS:,} células. "
+                "Divida a exportação em arquivos menores.".replace(",", ".")
+            )
+        linhas.append(linha)
     while linhas and all(c is None for c in linhas[-1]):
         linhas.pop()
     return linhas

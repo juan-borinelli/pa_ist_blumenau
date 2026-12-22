@@ -13,7 +13,7 @@ from erros import tratar_erro  # noqa: E402
 from formatos import data_br  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import exportacao as repo  # noqa: E402
-from telas import ROTULO_CONCLUSIVO, cliente_ponto  # noqa: E402
+from telas import ROTULO_CONCLUSIVO, chave_lista, cliente_ponto  # noqa: E402
 
 sb = cliente()
 st.title("Exportar relatórios")
@@ -46,7 +46,12 @@ tabela = pd.DataFrame(
     }
 )
 sel = st.dataframe(
-    tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row", key="tab_exportar"
+    tabela,
+    hide_index=True,
+    width="stretch",
+    on_select="rerun",
+    selection_mode="multi-row",
+    key=chave_lista("tab_exportar", [r["id_relatorio"] for r in aprovados]),
 )
 escolhidos = [aprovados[i]["id_relatorio"] for i in sel.selection.rows] or [r["id_relatorio"] for r in aprovados]
 st.caption(

@@ -173,3 +173,17 @@ def test_planilha_de_historico_alerta_so_em_junho():
         anteriores = [PontoHistorico(date(2026, j + 1, 10), "=", valores[j], MG) for j in reversed(range(i))]
         alertas.append(alerta_desvio("=", v, MG, anteriores, P) is not None)
     assert alertas == [False, False, False, False, False, True]
+
+
+def test_tendencia_com_inclinacao_minuscula_nao_estoura_a_data():
+    # auditoria de 04/12: dias até o limite ~1e21 dava OverflowError e derrubava a página Histórico
+    from datetime import date, timedelta
+    from decimal import Decimal
+
+    from pipeline.historico import tendencia
+
+    d0 = date(2026, 1, 1)
+    pontos = [(d0 + timedelta(days=i), Decimal("1") + Decimal(i) * Decimal("1e-20")) for i in range(6)]
+    t = tendencia(pontos, Decimal("10"), date(2026, 2, 1))
+    assert t is not None and t.inclinacao_por_dia > 0
+    assert t.cruza_limite_em is None and not t.alerta

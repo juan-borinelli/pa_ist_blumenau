@@ -11,7 +11,7 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
-from formatos import data_br, numero_br, numero_calculado_br  # noqa: E402
+from formatos import data_br, numero_br, numero_calculado_br, texto_literal  # noqa: E402
 from repositorio import clientes as repo_cad  # noqa: E402
 from repositorio import consulta as repo  # noqa: E402
 from telas import ROTULO_CONCLUSIVO, cliente_ponto, mostrar_vereditos  # noqa: E402
@@ -99,9 +99,9 @@ except Exception as e:
     tratar_erro(e, "consulta.detalhe")
     st.stop()
 
-st.subheader(f"Amostra {amostra['codigo_interno']}")
+st.subheader(f"Amostra {texto_literal(amostra['codigo_interno'])}")
 st.caption(
-    f"{cliente_ponto(amostra) if amostra.get('ponto_coleta') else 'sem vínculo'} · coleta "
+    f"{texto_literal(cliente_ponto(amostra)) if amostra.get('ponto_coleta') else 'sem vínculo'} · coleta "
     f"{data_br(amostra['data_hora_coleta']) or 'sem data'} · {SITUACAO.get(amostra['status_amostra'], '')}"
 )
 mostrar_vereditos(dados)
@@ -112,7 +112,7 @@ if dados["alertas"]:
     for a in dados["alertas"]:
         valor_alerta = Decimal(str(a["valor"]))
         st.warning(
-            f"Ensaio {codigo_ensaio.get(a['id_resultado'], '')}: {numero_br(valor_alerta)} acima do "
+            f"Ensaio {texto_literal(codigo_ensaio.get(a['id_resultado'], ''))}: {numero_br(valor_alerta)} acima do "
             f"limite de alerta {numero_calculado_br(Decimal(str(a['limite_alerta'])), valor_alerta)} (média "
             f"{numero_calculado_br(Decimal(str(a['media'])), valor_alerta)}, {a['n_historico']} resultados) · "
             f"{a['status_alerta']}"
@@ -123,8 +123,8 @@ st.markdown("**Parecer**")
 if rel is None:
     st.write("Ainda não há relatório: a amostra não foi liberada para conferência.")
 elif rel["status_relatorio"] == "aprovado":
-    st.write(rel["parecer_final"] or rel["parecer_sugerido"] or "")
+    st.write(texto_literal(rel["parecer_final"] or rel["parecer_sugerido"]))
     st.caption(f"Aprovado · conclusão {ROTULO_CONCLUSIVO.get(rel['parecer_conclusivo'], '—')}")
 else:
-    st.write(rel["parecer_sugerido"] or "Ainda não avaliado.")
+    st.write(texto_literal(rel["parecer_sugerido"]) or "Ainda não avaliado.")
     st.caption("Parecer sugerido pela pipeline, ainda não aprovado pelo Gerente técnico.")

@@ -8,10 +8,12 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from erros import tratar_erro  # noqa: E402
+from formatos import texto_literal  # noqa: E402
 from pipeline.catalogo import CATEGORIAS, RevisaoEnsaio, normalizar_analito  # noqa: E402
 from pipeline.unidades import chave_unidade  # noqa: E402
 from repositorio import ErroNegocio  # noqa: E402
 from repositorio import catalogo as repo  # noqa: E402
+from telas import chave_lista  # noqa: E402
 
 NOMES_CATEGORIA = {
     "analitico": "analítico",
@@ -95,14 +97,19 @@ with aba_ensaios:
         }
     )
     selecao = st.dataframe(
-        tabela, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="cat_tabela"
+        tabela,
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="single-row",
+        key=chave_lista("cat_tabela", [e["id_ensaio"] for e in visiveis]),
     )
     linha = selecao.selection.rows[0] if selecao.selection.rows else None
     if linha is None or linha >= len(visiveis):
         st.caption("Selecione um ensaio na tabela para revisar.")
     else:
         e = visiveis[linha]
-        st.markdown(f"**Ensaio {e['codigo_ensaio']}**")
+        st.markdown(f"**Ensaio {texto_literal(e['codigo_ensaio'])}**")
         with st.form(f"revisar_{e['id_ensaio']}"):
             descricao = st.text_input("Descrição", e["descricao"], max_chars=200)
             resumida = st.text_input("Descrição resumida", e["descricao_resumida"] or "", max_chars=60)

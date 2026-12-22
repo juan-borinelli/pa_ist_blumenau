@@ -90,6 +90,9 @@ def alerta_desvio(
     return Alerta(len(valores), media, dp, limite, valor, parametros.regra)
 
 
+_PROJECAO_MAXIMA_DIAS = 36_500
+
+
 @dataclass(frozen=True)
 class Tendencia:
     inclinacao_por_dia: Decimal
@@ -120,6 +123,9 @@ def tendencia(
     cruza: date | None = None
     if limite_max is not None and inclinacao > 0:
         dias = (limite_max - intercepto) / inclinacao
-        cruza = origem + timedelta(days=int(dias.to_integral_value(rounding="ROUND_CEILING")))
+        # inclinação quase nula projeta o cruzamento para depois do ano 9999 (OverflowError em timedelta/date):
+        # além de 100 anos não há cruzamento a mostrar
+        if abs(dias) <= _PROJECAO_MAXIMA_DIAS:
+            cruza = origem + timedelta(days=int(dias.to_integral_value(rounding="ROUND_CEILING")))
     alerta = cruza is not None and hoje <= cruza <= hoje + timedelta(days=horizonte_dias)
     return Tendencia(inclinacao, cruza, alerta)

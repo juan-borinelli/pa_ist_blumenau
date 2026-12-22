@@ -47,19 +47,62 @@ grant execute on all functions in schema pg_temp to authenticated, anon;
 set role anon;
 select pg_temp.deve_falhar('anon não lê clientes', 'select * from public.cliente');
 select pg_temp.deve_falhar('anon não executa liberar_lote', 'select public.liberar_lote(1)');
-select pg_temp.verifica('anon consulta bloqueio de login', public.login_bloqueado('x@y.z') = false);
+select pg_temp.verifica('anon reserva tentativa de login', public.reservar_tentativa('senha', 'x@y.z') is not null);
 reset role;
 
--- ---------------- força bruta ----------------
+-- ---------------- força bruta (auditoria 21/12/2026, achados 1, 2, 4 e 5) ----------------
+create or replace function pg_temp.reserva(p_tipo text, p_email text) returns boolean language sql as $$
+  select public.reservar_tentativa(p_tipo, p_email) is not null $$;
+grant execute on all functions in schema pg_temp to authenticated, anon;
 set role anon;
-select public.registrar_falha_login('Alvo@IST.invalid') from generate_series(1, 5);
-select pg_temp.verifica('bloqueia após 5 falhas (e-mail sem diferenciar maiúsculas)', public.login_bloqueado('alvo@ist.invalid'));
+select pg_temp.verifica('5 reservas de senha e a 6ª é recusada (e-mail sem diferenciar maiúsculas)',
+  (select array_agg(pg_temp.reserva('senha', e) order by n)
+   from (values (1, 'Alvo@IST.invalid'), (2, 'alvo@ist.invalid'), (3, ' alvo@ist.invalid'), (4, 'ALVO@ist.invalid'),
+                (5, 'alvo@ist.invalid'), (6, 'alvo@ist.invalid')) v(n, e))
+  = array[true, true, true, true, true, false]);
+select pg_temp.verifica('bloqueio por senha não barra o código de recuperação', pg_temp.reserva('codigo', 'alvo@ist.invalid'));
+select pg_temp.deve_falhar('anon não grava falha de login direto (função removida)', $q$select public.registrar_falha_login('alvo@ist.invalid')$q$);
+select pg_temp.deve_falhar('anon não consulta bloqueio direto (função removida)', $q$select public.login_bloqueado('alvo@ist.invalid')$q$);
+select pg_temp.deve_falhar('anon não chama a contagem interna', $q$select public.tentativa_bloqueada('x', 'senha')$q$);
+select pg_temp.deve_falhar('tipo de tentativa desconhecido', $q$select public.reservar_tentativa('outro', 'alvo@ist.invalid')$q$);
+select pg_temp.deve_falhar('anon não reserva troca de senha', $q$select public.reservar_tentativa('troca', null)$q$);
 select pg_temp.deve_falhar('anon não registra senha redefinida', 'select public.registrar_senha_redefinida()');
+select pg_temp.deve_falhar('anon não conclui troca de senha', 'select public.concluir_troca_senha()');
+select pg_temp.deve_falhar('anon não lê as tentativas', 'select * from public.tentativa_login');
+select pg_temp.verifica('até 3 pedidos de código por e-mail por hora (maiúsculas não contornam)',
+  (select array_agg(public.pode_enviar_codigo(e) order by n)
+   from (values (1, 'Vitima@IST.invalid'), (2, 'vitima@ist.invalid'), (3, ' vitima@ist.invalid'), (4, 'VITIMA@ist.invalid')) v(n, e))
+  = array[true, true, true, false]);
+select pg_temp.verifica('limite de código é por e-mail', public.pode_enviar_codigo('outra@ist.invalid'));
+select pg_temp.deve_falhar('anon não lê os pedidos de código', 'select * from public.envio_codigo');
 reset role;
+
+-- liberar devolve a reserva (429/5xx), mas só falha recente
+set role anon;
+select public.liberar_tentativa(public.reservar_tentativa('senha', 'liberar@ist.invalid')) from generate_series(1, 6);
+select pg_temp.verifica('reserva liberada (429/5xx) não conta como falha', pg_temp.reserva('senha', 'liberar@ist.invalid'));
+reset role;
+update public.tentativa_login set quando = now() - interval '5 minutes'
+where email_hash = public.hash_email('liberar@ist.invalid');
+do $$ declare v bigint := (select id_tentativa from public.tentativa_login where email_hash = public.hash_email('liberar@ist.invalid'));
+begin
+  set local role anon;
+  perform public.liberar_tentativa(v);
+end $$;
+select pg_temp.verifica('liberar não apaga falha com mais de 2 minutos',
+  (select count(*) from public.tentativa_login where email_hash = public.hash_email('liberar@ist.invalid')) = 1);
 
 -- ---------------- esqueci minha senha ----------------
 set role anon;
-select public.registrar_falha_login('tecnico@ist.invalid') from generate_series(1, 5);
+select public.reservar_tentativa('senha', 'tecnico@ist.invalid') from generate_series(1, 5);
+select public.reservar_tentativa('codigo', 'tecnico@ist.invalid') from generate_series(1, 5);
+select pg_temp.verifica('código: 5 erros e a 6ª é recusada', not pg_temp.reserva('codigo', 'tecnico@ist.invalid'));
+reset role;
+-- pedir código novo zera o contador do código (o envio fica num comando à parte: now() muda)
+select public.pode_enviar_codigo('tecnico@ist.invalid');
+set role anon;
+select pg_temp.verifica('código novo zera o contador do código', pg_temp.reserva('codigo', 'tecnico@ist.invalid'));
+select pg_temp.verifica('código novo não zera o contador da senha', not pg_temp.reserva('senha', 'tecnico@ist.invalid'));
 reset role;
 select pg_temp.como('00000000-0000-0000-0000-000000000001');
 set role authenticated;
@@ -68,10 +111,37 @@ select public.registrar_evento('SENHA_ALTERADA', 'usuario');
 select pg_temp.deve_falhar('app não forja SENHA_REDEFINIDA pelo registrar_evento',
   $q$select public.registrar_evento('SENHA_REDEFINIDA', 'usuario')$q$);
 reset role;
-select pg_temp.verifica('senha redefinida pelo código encerra o bloqueio', not public.login_bloqueado('tecnico@ist.invalid'));
+select pg_temp.como('');
+set role anon;
+select pg_temp.verifica('senha redefinida pelo código encerra o bloqueio da senha', pg_temp.reserva('senha', 'tecnico@ist.invalid'));
+reset role;
 select pg_temp.verifica('auditoria registra SENHA_REDEFINIDA e SENHA_ALTERADA',
   exists (select 1 from public.auditoria where acao = 'SENHA_REDEFINIDA' and id_usuario = '00000000-0000-0000-0000-000000000001')
   and exists (select 1 from public.auditoria where acao = 'SENHA_ALTERADA' and id_usuario = '00000000-0000-0000-0000-000000000001'));
+
+-- ---------------- troca de senha logado (achado 5) ----------------
+set role anon;
+select public.reservar_tentativa('senha', 'coord@ist.invalid') from generate_series(1, 5);
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('bloqueio por e-mail não barra a troca de senha logado', pg_temp.reserva('troca', 'coord@ist.invalid'));
+select public.reservar_tentativa('troca', null) from generate_series(1, 4);
+select pg_temp.verifica('troca: 5 senhas atuais erradas e a 6ª é recusada', not pg_temp.reserva('troca', null));
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000003');
+set role authenticated;
+select pg_temp.verifica('contador da troca é por usuário', pg_temp.reserva('troca', 'coord@ist.invalid'));
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select public.concluir_troca_senha();
+reset role;
+select pg_temp.como('00000000-0000-0000-0000-000000000002');
+set role authenticated;
+select pg_temp.verifica('troca concluída zera o contador da troca', pg_temp.reserva('troca', null));
+reset role;
+select pg_temp.como('');
 
 -- ---------------- inativo ----------------
 select pg_temp.como('00000000-0000-0000-0000-000000000004');
@@ -802,10 +872,10 @@ select pg_temp.verifica('todas as tabelas do schema public com RLS ligado e for�
 select pg_temp.verifica('anon sem EXECUTE em funções além das de login',
   not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
-                and p.proname not in ('login_bloqueado', 'registrar_falha_login', 'hash_email')),
+                and p.proname not in ('reservar_tentativa', 'liberar_tentativa', 'hash_email', 'pode_enviar_codigo')),
   (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
-     and p.proname not in ('login_bloqueado', 'registrar_falha_login', 'hash_email')));
+     and p.proname not in ('reservar_tentativa', 'liberar_tentativa', 'hash_email', 'pode_enviar_codigo')));
 
 -- ---------------- resumo ----------------
 select n, case when ok then 'PASSOU' else 'FALHOU' end as status, teste, left(detalhe, 90) as detalhe
