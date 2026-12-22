@@ -13,13 +13,16 @@ Nada é descartado em silêncio: linha não lida, sem limite, conflito e unidade
 
 from __future__ import annotations
 
-import io
+import json
 import re
+import subprocess
+import sys
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from pipeline.arquivo import ArquivoInvalido, validar_pdf
 from pipeline.numeros import decimal_para_texto_br
@@ -27,6 +30,14 @@ from pipeline.regulatorio import NovoCriterio, limite_do_banco
 from pipeline.unidades import CatalogoUnidades, chave_unidade
 
 PAGINAS_MAXIMAS = 50
+# Tetos da leitura isolada (pipeline/pdf_isolado.py). Os PDFs reais do UltraLIMS têm até 5 páginas, ~3.100
+# caracteres por página e ~250 KB de conteúdo descompactado; são lidos em ~0,3 s.
+CARACTERES_POR_PAGINA = 20_000
+DESCOMPACTADO_MAXIMO_PDF = 50 * 1024 * 1024
+MEMORIA_MAXIMA_PDF = 1024 * 1024 * 1024  # RLIMIT_AS do processo filho (Linux)
+TEMPO_MAXIMO_PDF = 30.0  # segundos
+_SCRIPT_ISOLADO = Path(__file__).with_name("pdf_isolado.py")
+_MSG_ILEGIVEL = "Não foi possível ler o PDF. Exporte de novo do UltraLIMS."
 AUSENTE_CODIFICADO = Decimal("0.000001")
 _NUMERO_PDF = re.compile(r"^\d+(?:\.\d+)?$")
 _CABECALHO = re.compile(r"Legislação:\s*(?P<leg>.+?)\s+Matriz:\s*(?P<mat>.+?)\s+Origem Amostra:\s*(?P<ori>.+)$")
@@ -67,18 +78,45 @@ def _classe(texto: str) -> str | None:
 # ---------------------------------------------------------------------------
 def ler_relatorio_legislacao(conteudo: bytes, nome_arquivo: str) -> RelatorioLegislacao:
     validar_pdf(conteudo, nome_arquivo)
-    import pdfplumber  # import tardio: só quem importa PDF carrega o pdfminer
+    return interpretar_paginas(extrair_paginas(conteudo))
 
+
+def extrair_paginas(conteudo: bytes) -> list[tuple[str, list[dict]]]:
+    """Texto e palavras de cada página, lidos num processo separado com tetos (auditoria 21/12, achado 15).
+
+    O pdfminer descompacta sem limite; um PDF pequeno pode virar GB. No processo filho, o que estourar
+    derruba só ele: o Streamlit, que é de todos os usuários, continua de pé.
+    """
+    comando = [
+        sys.executable,
+        "-I",  # isolado: não lê o diretório atual nem variáveis PYTHON*
+        str(_SCRIPT_ISOLADO),
+        str(PAGINAS_MAXIMAS),
+        str(CARACTERES_POR_PAGINA),
+        str(DESCOMPACTADO_MAXIMO_PDF),
+        str(MEMORIA_MAXIMA_PDF),
+    ]
     try:
-        with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
-            if len(pdf.pages) > PAGINAS_MAXIMAS:
-                raise ArquivoInvalido(f"PDF com mais de {PAGINAS_MAXIMAS} páginas.")
-            paginas = [(p.extract_text() or "", p.extract_words()) for p in pdf.pages]
-    except ArquivoInvalido:
-        raise
-    except Exception as exc:  # pdfminer levanta vários tipos para PDF corrompido
-        raise ArquivoInvalido("Não foi possível ler o PDF. Exporte de novo do UltraLIMS.") from exc
-    return interpretar_paginas(paginas)
+        # comando fixo (Python do app + script do projeto + números); o PDF entra só pelo stdin
+        processo = subprocess.run(  # noqa: S603
+            comando, input=conteudo, capture_output=True, timeout=TEMPO_MAXIMO_PDF, check=False
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ArquivoInvalido("O PDF demorou demais para ser lido. Exporte de novo do UltraLIMS.") from exc
+    try:
+        resposta = json.loads(processo.stdout)
+    except ValueError as exc:  # processo morto (memória) ou saída vazia
+        raise ArquivoInvalido(_MSG_ILEGIVEL) from exc
+    erro = resposta.get("erro")
+    if erro == "paginas":
+        raise ArquivoInvalido(f"PDF com mais de {PAGINAS_MAXIMAS} páginas.")
+    if erro in ("descompactado", "memoria"):
+        raise ArquivoInvalido("O PDF tem conteúdo grande demais para um relatório de legislação.")
+    if erro == "caracteres":
+        raise ArquivoInvalido("Uma página do PDF tem texto demais para um relatório de legislação.")
+    if erro or "paginas" not in resposta:
+        raise ArquivoInvalido(_MSG_ILEGIVEL)
+    return [(texto, palavras) for texto, palavras in resposta["paginas"]]
 
 
 def interpretar_paginas(paginas: Sequence[tuple[str, list[dict]]]) -> RelatorioLegislacao:
